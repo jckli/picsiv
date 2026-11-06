@@ -25,7 +25,6 @@ func main() {
 	client := picsiv.Setup(
 		bot.WithEventListeners(h),
 		bot.WithEventListenerFunc(picsiv.ReadyEvent),
-		bot.WithEventListenerFunc(picsiv.OnGuildUpdate),
 		bot.WithEventListenerFunc(func(e *events.MessageCreate) {
 			commands.OnMessageCreate(e, picsiv)
 		}),

@@ -6,7 +6,7 @@ require (
 	github.com/JohannesKaufmann/dom v0.2.0
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.4.0
 	github.com/andybons/gogif v0.0.0-20140526152223-16d573594812
-	github.com/disgoorg/disgo v0.19.7-0.20260719203244-c09c86fe2aa0
+	github.com/disgoorg/disgo v0.20.0
 	github.com/disgoorg/snowflake/v2 v2.0.3
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/joho/godotenv v1.5.1
