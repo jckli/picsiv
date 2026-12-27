@@ -1,13 +1,13 @@
 package commands
 
 import (
-	"encoding/json"
 	"fmt"
 	"math/rand"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
@@ -18,15 +18,20 @@ import (
 	"github.com/jckli/picsiv/utils"
 )
 
+var (
+	artworkPattern  = regexp.MustCompile(`artworks/(\d+)`)
+	illustIDPattern = regexp.MustCompile(`illust_id=(\d+)`)
+	pagePattern     = regexp.MustCompile(`/(\d+)_p\d+`)
+	numericPattern  = regexp.MustCompile(`^\d+$`)
+	linkPattern     = regexp.MustCompile(`https?://[^\s]+\d`)
+	userPattern     = regexp.MustCompile(`users/(\d+)`)
+	memberPattern   = regexp.MustCompile(`member\.php\?id=(\d+)`)
+)
+
 func isValidURL(toTest string) bool {
 	if toTest == "" {
 		return false
 	}
-	_, err := url.ParseRequestURI(toTest)
-	if err != nil {
-		return false
-	}
-
 	u, err := url.Parse(toTest)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return false
@@ -54,92 +59,68 @@ func pixivComponents(
 	return []discord.LayoutComponent{row}
 }
 
-func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
-	id := e.Vars["id"]
-	page := e.Vars["page"]
-
-	resp, found := b.Cache.Get(id)
-	var c utils.PixivCache
-	if found {
-		err := json.Unmarshal([]byte(resp), &c)
-		if err != nil {
-			return err
-		}
-	} else {
-		illustResp, err := utils.RequestHibiApiIllust(id)
-		if err != nil {
-			b.Logger.Error("Failed to request Hibi API (illust): " + err.Error())
-			sendErrorReply(b, fmt.Sprintf("Could not contact the API for Pixiv ID: %s\nRequester: %s", id, e.Message.Author.ID.String()))
-			return err
-		}
-		illust, ok := utils.ParseHibiApiIllust(illustResp)
-		if !ok {
-			b.Logger.Error("Failed to parse Hibi API response for ID: " + id)
-			sendErrorReply(b, fmt.Sprintf("Could not parse Hibi API for Pixiv ID: %s\nRequester: %s", id, e.Message.Author.ID.String()))
-			return fmt.Errorf("Failed to parse illust.")
-		}
-
-		if len(illust.Urls) > 0 {
-			utils.PrefetchImage(illust.Urls[0])
-		}
-
-		cache := utils.PixivCache{
-			Title:   illustResp.Title,
-			Caption: illust.Caption,
-			Author: struct {
-				ID       int64  `json:"id"`
-				Name     string `json:"name"`
-				Account  string `json:"account"`
-				ImageUrl string `json:"image_url"`
-			}{
-				ID:       illustResp.User.ID,
-				Name:     illustResp.User.Name,
-				Account:  illustResp.User.Account,
-				ImageUrl: illustResp.User.ProfileImageUrls.Medium,
-			},
-			Urls:           illust.Urls,
-			OriginalUrls:   illust.OriginalUrls,
-			TotalView:      illustResp.TotalView,
-			TotalBookmarks: illustResp.TotalBookmarks,
-			Tags:           utils.FormatTags(illustResp.Tags),
-		}
-
-		jsonByte, err := json.Marshal(cache)
-		if err != nil {
-			return err
-		}
-
-		jsonString := string(jsonByte)
-
-		b.Cache.Add(id, jsonString)
-
-		c = cache
+func loadPixivPost(id string, b *dbot.Bot) (*utils.PixivPost, error) {
+	if post, ok := b.Cache.Get(id); ok {
+		return post, nil
 	}
-
-	pageInt, _ := strconv.Atoi(page)
-
-	if pageInt-1 >= 0 && pageInt-1 < len(c.Urls) {
-		utils.PrefetchImage(c.Urls[pageInt-1])
+	art, err := utils.RequestHibiApiIllust(id)
+	if err != nil {
+		return nil, fmt.Errorf("could not fetch Pixiv ID %s: %w", id, err)
 	}
-
-	footerText := c.Tags
-	if footerText == "" {
-		footerText = "Pixiv"
+	parsed, ok := utils.ParseHibiApiIllust(art)
+	if !ok {
+		return nil, fmt.Errorf("could not parse Pixiv ID %s", id)
 	}
+	post := &utils.PixivPost{
+		ParsedHibiApiIllust: parsed,
+		Title:               art.Title,
+		Author:              art.User.Name,
+		Account:             art.User.Account,
+		AuthorID:            art.User.ID,
+		Avatar:              utils.ConvertPixivImage(art.User.ProfileImageUrls.Medium),
+		Views:               art.TotalView,
+		Bookmarks:           art.TotalBookmarks,
+		Tags:                utils.FormatTags(art.Tags),
+	}
+	b.Cache.Add(id, post)
+	return post, nil
+}
 
-	embed := discord.NewEmbed().
-		WithAuthorName(fmt.Sprintf("%s (@%s)", c.Author.Name, c.Author.Account)).
-		WithAuthorURL(fmt.Sprintf("https://www.pixiv.net/users/%d", c.Author.ID)).
-		WithAuthorIcon(utils.ConvertPixivImage(c.Author.ImageUrl)).
-		WithTitle(c.Title).
-		WithURL(fmt.Sprintf("https://www.pixiv.net/artworks/%s", id)).
-		WithDescription(c.Caption).
+func artworkEmbed(id string, post *utils.PixivPost) discord.Embed {
+	footer := post.Tags
+	if footer == "" {
+		footer = "Pixiv"
+	}
+	return discord.NewEmbed().
+		WithAuthorName(fmt.Sprintf("%s (@%s)", post.Author, post.Account)).
+		WithAuthorURL(fmt.Sprintf("https://www.pixiv.net/users/%d", post.AuthorID)).
+		WithAuthorIcon(post.Avatar).
+		WithTitle(post.Title).
+		WithURL("https://www.pixiv.net/artworks/"+id).
+		WithDescription(post.Caption).
 		WithColor(0x0096fa).
-		WithImage(c.Urls[pageInt-1]).
-		WithFooterText(footerText).
-		AddField("👀", strconv.Itoa(c.TotalView), true).
-		AddField("🔖", strconv.Itoa(c.TotalBookmarks), true)
+		WithFooterText(footer).
+		AddField("👀", strconv.Itoa(post.Views), true).
+		AddField("🔖", strconv.Itoa(post.Bookmarks), true)
+}
 
+func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
+	id, page := e.Vars["id"], e.Vars["page"]
+	c, err := loadPixivPost(id, b)
+	if err != nil {
+		return err
+	}
+	if c.Nsfw {
+		channel, ok := e.Channel().MessageChannel.(discord.GuildMessageChannel)
+		if !ok || !channel.NSFW() {
+			return fmt.Errorf("NSFW artwork requires an NSFW channel")
+		}
+	}
+	pageInt, err := strconv.Atoi(page)
+	if err != nil || pageInt < 1 || pageInt > len(c.Urls) {
+		return fmt.Errorf("invalid Pixiv page %q", page)
+	}
+	embed := artworkEmbed(id, c).WithImage(c.Urls[pageInt-1])
 	maxPage := len(c.Urls)
 	prevPage := strconv.Itoa(pageInt - 1)
 	nextPage := strconv.Itoa(pageInt + 1)
@@ -154,74 +135,31 @@ func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 
 	components := pixivComponents(id, prevPage, nextPage, page, maxPageStr)
 
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	return e.UpdateMessage(msgUpdate)
+	return e.UpdateMessage(pixivUpdate(embed, components))
 }
 
 func ParseIllustID(input string) string {
-	if match := regexp.MustCompile(`artworks/(\d+)`).FindStringSubmatch(input); len(match) > 1 {
+	if match := artworkPattern.FindStringSubmatch(input); len(match) > 1 {
 		return match[1]
 	}
-	if match := regexp.MustCompile(`illust_id=(\d+)`).FindStringSubmatch(input); len(match) > 1 {
+	if match := illustIDPattern.FindStringSubmatch(input); len(match) > 1 {
 		return match[1]
 	}
-	if match := regexp.MustCompile(`/(\d+)_p\d+`).FindStringSubmatch(input); len(match) > 1 {
+	if match := pagePattern.FindStringSubmatch(input); len(match) > 1 {
 		return match[1]
 	}
 	input = strings.TrimSpace(input)
-	if regexp.MustCompile(`^\d+$`).MatchString(input) {
+	if numericPattern.MatchString(input) {
 		return input
 	}
 	return ""
 }
 
 func BuildPixivPost(id string, isNSFWChannel bool, b *dbot.Bot) (discord.Embed, *discord.File, []discord.LayoutComponent, error) {
-	illustResp, err := utils.RequestHibiApiIllust(id)
+	illust, err := loadPixivPost(id, b)
 	if err != nil {
-		b.Logger.Error("Failed to request Hibi API (illust): " + err.Error())
-		return discord.Embed{}, nil, nil, fmt.Errorf("Could not contact the API for Pixiv ID: %s", id)
+		return discord.Embed{}, nil, nil, err
 	}
-
-	illust, ok := utils.ParseHibiApiIllust(illustResp)
-	if !ok {
-		b.Logger.Error("Failed to parse Hibi API response for ID: " + id)
-		return discord.Embed{}, nil, nil, fmt.Errorf("Could not parse Hibi API for Pixiv ID: %s", id)
-	}
-
-	if len(illust.Urls) > 0 {
-		utils.PrefetchImage(illust.Urls[0])
-	}
-
-	cache := utils.PixivCache{
-		Title:   illustResp.Title,
-		Caption: illust.Caption,
-		Author: struct {
-			ID       int64  `json:"id"`
-			Name     string `json:"name"`
-			Account  string `json:"account"`
-			ImageUrl string `json:"image_url"`
-		}{
-			ID:       illustResp.User.ID,
-			Name:     illustResp.User.Name,
-			Account:  illustResp.User.Account,
-			ImageUrl: illustResp.User.ProfileImageUrls.Medium,
-		},
-		Urls:           illust.Urls,
-		OriginalUrls:   illust.OriginalUrls,
-		TotalView:      illustResp.TotalView,
-		TotalBookmarks: illustResp.TotalBookmarks,
-		Tags:           utils.FormatTags(illustResp.Tags),
-	}
-	if jsonByte, err := json.Marshal(cache); err == nil {
-		b.Cache.Add(id, string(jsonByte))
-	}
-
 	if illust.Nsfw && !isNSFWChannel {
 		embed := discord.NewEmbed().
 			WithTitle("Error").
@@ -230,54 +168,17 @@ func BuildPixivPost(id string, isNSFWChannel bool, b *dbot.Bot) (discord.Embed, 
 		return embed, nil, nil, nil
 	}
 
-	footerText := cache.Tags
-	if footerText == "" {
-		footerText = "Pixiv"
-	}
-
+	embed := artworkEmbed(id, illust)
 	if illust.Ugoira {
-		ugoiraResp, err := utils.RequestHibiApiUgoria(id)
+		animation, err := utils.UgoiraGIF(id)
 		if err != nil {
-			b.Logger.Error("Failed to request Hibi API (ugoira): " + err.Error())
-			return discord.Embed{}, nil, nil, fmt.Errorf("Could not contact the Ugoira API for Pixiv ID: %s", id)
+			return discord.Embed{}, nil, nil, fmt.Errorf("could not convert Ugoira %s: %w", id, err)
 		}
-
-		ugoira, err := utils.ParseHibiApiUgoira(ugoiraResp)
-		if err != nil {
-			b.Logger.Error("Failed to parse Hibi API ugoira response: " + err.Error())
-			return discord.Embed{}, nil, nil, fmt.Errorf("Could not parse Ugoira data from the API for Pixiv ID: %s", id)
-		}
-
-		file := discord.NewFile("ugoira.gif", "", ugoira)
-		embed := discord.NewEmbed().
-			WithAuthorName(fmt.Sprintf("%s (@%s)", illustResp.User.Name, illustResp.User.Account)).
-			WithAuthorURL(fmt.Sprintf("https://www.pixiv.net/users/%d", illustResp.User.ID)).
-			WithAuthorIcon(utils.ConvertPixivImage(illustResp.User.ProfileImageUrls.Medium)).
-			WithTitle(illustResp.Title).
-			WithURL(fmt.Sprintf("https://www.pixiv.net/artworks/%s", id)).
-			WithDescription(illust.Caption).
-			WithColor(0x0096fa).
-			WithImage("attachment://ugoira.gif").
-			WithFooterText(footerText).
-			AddField("👀", strconv.Itoa(illustResp.TotalView), true).
-			AddField("🔖", strconv.Itoa(illustResp.TotalBookmarks), true)
-
-		return embed, file, nil, nil
+		file := discord.NewFile("ugoira.gif", "", animation)
+		return embed.WithImage("attachment://ugoira.gif"), file, nil, nil
 	}
 
-	embed := discord.NewEmbed().
-		WithAuthorName(fmt.Sprintf("%s (@%s)", illustResp.User.Name, illustResp.User.Account)).
-		WithAuthorURL(fmt.Sprintf("https://www.pixiv.net/users/%d", illustResp.User.ID)).
-		WithAuthorIcon(utils.ConvertPixivImage(illustResp.User.ProfileImageUrls.Medium)).
-		WithTitle(illustResp.Title).
-		WithURL(fmt.Sprintf("https://www.pixiv.net/artworks/%s", id)).
-		WithDescription(illust.Caption).
-		WithColor(0x0096fa).
-		WithImage(illust.Urls[0]).
-		WithFooterText(footerText).
-		AddField("👀", strconv.Itoa(illustResp.TotalView), true).
-		AddField("🔖", strconv.Itoa(illustResp.TotalBookmarks), true)
-
+	embed = embed.WithImage(illust.Urls[0])
 	var components []discord.LayoutComponent
 	if len(illust.Urls) > 1 {
 		components = pixivComponents(id, "-1", "2", "1", strconv.Itoa(len(illust.Urls)))
@@ -295,7 +196,7 @@ func OnMessageCreate(e *events.MessageCreate, b *dbot.Bot) {
 
 	if strings.Contains(messageContent, "pixiv.net") &&
 		strings.Contains(messageContent, "artworks") {
-		urlRaw := regexp.MustCompile(`https?://[^\s]+\d`).FindString(messageContent)
+		urlRaw := linkPattern.FindString(messageContent)
 		if !isValidURL(urlRaw) || strings.Contains(messageContent, "<"+urlRaw+">") {
 			return
 		}
@@ -354,14 +255,14 @@ func sendErrorReply(b *dbot.Bot, message string) {
 }
 
 func ParseUserID(input string) string {
-	if match := regexp.MustCompile(`users/(\d+)`).FindStringSubmatch(input); len(match) > 1 {
+	if match := userPattern.FindStringSubmatch(input); len(match) > 1 {
 		return match[1]
 	}
-	if match := regexp.MustCompile(`member\.php\?id=(\d+)`).FindStringSubmatch(input); len(match) > 1 {
+	if match := memberPattern.FindStringSubmatch(input); len(match) > 1 {
 		return match[1]
 	}
 	input = strings.TrimSpace(input)
-	if regexp.MustCompile(`^\d+$`).MatchString(input) {
+	if numericPattern.MatchString(input) {
 		return input
 	}
 	return ""
@@ -396,25 +297,50 @@ func pixivUserComponents(userID string, index int, totalIllusts int, currentIllu
 	return []discord.LayoutComponent{row1}
 }
 
+func visibleArtworks(illusts []utils.HibiApiIllustResponse, allowAdult bool) []*utils.HibiApiIllustResponse {
+	filtered := make([]*utils.HibiApiIllustResponse, 0, len(illusts))
+	for i := range illusts {
+		if allowAdult || (illusts[i].SanityLevel < 5 && illusts[i].XRestrict == 0) {
+			filtered = append(filtered, &illusts[i])
+		}
+	}
+	return filtered
+}
+
+func navigationIndex(value string) int {
+	if value == "random" {
+		return -1
+	}
+	index, _ := strconv.Atoi(value)
+	return max(index, 0)
+}
+
+func selectIndex(index, count int) int {
+	if index == -1 {
+		return rand.Intn(count)
+	}
+	return min(max(index, 0), count-1)
+}
+
 func BuildPixivUserPost(userID string, index int, isNSFWChannel bool, b *dbot.Bot) (discord.Embed, []discord.LayoutComponent, error) {
-	userResp, err := utils.RequestHibiApiUser(userID)
-	if err != nil || userResp == nil {
+	var userResp *utils.HibiApiUserResponse
+	var userErr error
+	var profile sync.WaitGroup
+	profile.Add(1)
+	go func() {
+		defer profile.Done()
+		userResp, userErr = utils.RequestHibiApiUser(userID)
+	}()
+	illusts, err := utils.RequestHibiApiUserIllusts(userID)
+	profile.Wait()
+	if userErr != nil || userResp == nil {
 		return discord.Embed{}, nil, fmt.Errorf("Could not contact the API for Pixiv User ID: %s", userID)
 	}
-
-	illusts, err := utils.RequestHibiApiUserIllusts(userID)
 	if err != nil {
 		return discord.Embed{}, nil, fmt.Errorf("Could not fetch illustrations for Pixiv User ID: %s", userID)
 	}
 
-	var filtered []utils.HibiApiIllustResponse
-	for _, ill := range illusts {
-		if !isNSFWChannel && (ill.SanityLevel >= 5 || ill.XRestrict >= 1) {
-			continue
-		}
-		filtered = append(filtered, ill)
-	}
-
+	filtered := visibleArtworks(illusts, isNSFWChannel)
 	if len(filtered) == 0 {
 		if !isNSFWChannel {
 			return discord.Embed{}, nil, fmt.Errorf("All recent artworks by this artist are NSFW. Please run this command in a NSFW channel to view them.")
@@ -422,20 +348,12 @@ func BuildPixivUserPost(userID string, index int, isNSFWChannel bool, b *dbot.Bo
 		return discord.Embed{}, nil, fmt.Errorf("This artist has no illustrations.")
 	}
 
-	if index < 0 {
-		index = 0
-	}
-	if index >= len(filtered) {
-		index = len(filtered) - 1
-	}
-
+	index = selectIndex(index, len(filtered))
 	currentIllust := filtered[index]
-	illust, ok := utils.ParseHibiApiIllust(&currentIllust)
+	illust, ok := utils.ParseHibiApiIllust(currentIllust)
 	if !ok || len(illust.Urls) == 0 {
 		return discord.Embed{}, nil, fmt.Errorf("Could not parse illustration data for ID: %d", currentIllust.ID)
 	}
-
-	utils.PrefetchImage(illust.Urls[0])
 
 	bio := userResp.User.Comment
 	if bio == "" {
@@ -476,37 +394,14 @@ func PixivUserButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 		nsfw = channel.NSFW()
 	}
 
-	index := 0
-	if idxStr == "random" {
-		illusts, err := utils.RequestHibiApiUserIllusts(userID)
-		if err == nil && len(illusts) > 0 {
-			var validIndices []int
-			for i, ill := range illusts {
-				if nsfw || (ill.SanityLevel < 5 && ill.XRestrict < 1) {
-					validIndices = append(validIndices, i)
-				}
-			}
-			if len(validIndices) > 0 {
-				index = validIndices[rand.Intn(len(validIndices))]
-			}
-		}
-	} else {
-		index, _ = strconv.Atoi(idxStr)
-	}
+	index := navigationIndex(idxStr)
 
 	embed, components, err := BuildPixivUserPost(userID, index, nsfw, b)
 	if err != nil {
 		return err
 	}
 
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	return e.UpdateMessage(msgUpdate)
+	return e.UpdateMessage(pixivUpdate(embed, components))
 }
 
 func PixivUserViewIllustButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
@@ -580,14 +475,7 @@ func BuildPixivRankingPost(mode, date string, index int, isNSFWChannel bool, b *
 		return discord.Embed{}, nil, fmt.Errorf("Could not fetch Pixiv ranking data.")
 	}
 
-	var filtered []utils.HibiApiIllustResponse
-	for _, ill := range illusts {
-		if !isNSFWChannel && (ill.SanityLevel >= 5 || ill.XRestrict >= 1) {
-			continue
-		}
-		filtered = append(filtered, ill)
-	}
-
+	filtered := visibleArtworks(illusts, isNSFWChannel)
 	if len(filtered) == 0 {
 		if !isNSFWChannel {
 			return discord.Embed{}, nil, fmt.Errorf("All illustrations in this ranking are NSFW. Please run this command in a NSFW channel to view them.")
@@ -595,20 +483,12 @@ func BuildPixivRankingPost(mode, date string, index int, isNSFWChannel bool, b *
 		return discord.Embed{}, nil, fmt.Errorf("No illustrations found for this ranking.")
 	}
 
-	if index < 0 {
-		index = 0
-	}
-	if index >= len(filtered) {
-		index = len(filtered) - 1
-	}
-
+	index = selectIndex(index, len(filtered))
 	currentIllust := filtered[index]
-	illust, ok := utils.ParseHibiApiIllust(&currentIllust)
+	illust, ok := utils.ParseHibiApiIllust(currentIllust)
 	if !ok || len(illust.Urls) == 0 {
 		return discord.Embed{}, nil, fmt.Errorf("Could not parse illustration data for ID: %d", currentIllust.ID)
 	}
-
-	utils.PrefetchImage(illust.Urls[0])
 
 	pubDate := currentIllust.CreateDate
 	if len(pubDate) >= 10 {
@@ -663,37 +543,14 @@ func PixivRankingButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 		nsfw = channel.NSFW()
 	}
 
-	index := 0
-	if idxStr == "random" {
-		illusts, err := utils.RequestHibiApiRanking(mode, date)
-		if err == nil && len(illusts) > 0 {
-			var validIndices []int
-			for i, ill := range illusts {
-				if nsfw || (ill.SanityLevel < 5 && ill.XRestrict < 1) {
-					validIndices = append(validIndices, i)
-				}
-			}
-			if len(validIndices) > 0 {
-				index = validIndices[rand.Intn(len(validIndices))]
-			}
-		}
-	} else {
-		index, _ = strconv.Atoi(idxStr)
-	}
+	index := navigationIndex(idxStr)
 
 	embed, components, err := BuildPixivRankingPost(mode, date, index, nsfw, b)
 	if err != nil {
 		return err
 	}
 
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	return e.UpdateMessage(msgUpdate)
+	return e.UpdateMessage(pixivUpdate(embed, components))
 }
 
 func pixivSearchComponents(query, typeOpt, sortOpt string, nsfwOpt bool, index int, totalIllusts int, currentIllustID int64, pageCount int) []discord.LayoutComponent {
@@ -763,14 +620,7 @@ func BuildPixivSearchPost(query, typeOpt, sortOpt string, index int, nsfwOpt boo
 		return discord.Embed{}, nil, fmt.Errorf("No illustrations found for search query: %s", query)
 	}
 
-	var filtered []utils.HibiApiIllustResponse
-	for _, ill := range illusts {
-		if !isNSFWChannel && !nsfwOpt && (ill.SanityLevel >= 5 || ill.XRestrict >= 1) {
-			continue
-		}
-		filtered = append(filtered, ill)
-	}
-
+	filtered := visibleArtworks(illusts, isNSFWChannel && nsfwOpt)
 	if len(filtered) == 0 {
 		if !isNSFWChannel {
 			return discord.Embed{}, nil, fmt.Errorf("All search results for '%s' are NSFW. Please run this command in a NSFW channel to view them.", query)
@@ -778,20 +628,12 @@ func BuildPixivSearchPost(query, typeOpt, sortOpt string, index int, nsfwOpt boo
 		return discord.Embed{}, nil, fmt.Errorf("No illustrations found for search query: %s", query)
 	}
 
-	if index < 0 {
-		index = 0
-	}
-	if index >= len(filtered) {
-		index = len(filtered) - 1
-	}
-
+	index = selectIndex(index, len(filtered))
 	currentIllust := filtered[index]
-	illust, ok := utils.ParseHibiApiIllust(&currentIllust)
+	illust, ok := utils.ParseHibiApiIllust(currentIllust)
 	if !ok || len(illust.Urls) == 0 {
 		return discord.Embed{}, nil, fmt.Errorf("Could not parse illustration data for ID: %d", currentIllust.ID)
 	}
-
-	utils.PrefetchImage(illust.Urls[0])
 
 	pubDate := currentIllust.CreateDate
 	if len(pubDate) >= 10 {
@@ -840,42 +682,12 @@ func PixivSearchButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 		nsfw = channel.NSFW()
 	}
 
-	index := 0
-	if idxStr == "random" {
-		target := "partial_match_for_tags"
-		if typeOpt == "exact_tag" {
-			target = "exact_match_for_tags"
-		} else if typeOpt == "title_and_caption" {
-			target = "title_and_caption"
-		}
-		illusts, err := utils.RequestHibiApiSearch(query, target, sortOpt)
-		if err == nil && len(illusts) > 0 {
-			var validIndices []int
-			for i, ill := range illusts {
-				if nsfw || nsfwOpt || (ill.SanityLevel < 5 && ill.XRestrict < 1) {
-					validIndices = append(validIndices, i)
-				}
-			}
-			if len(validIndices) > 0 {
-				index = validIndices[rand.Intn(len(validIndices))]
-			}
-		}
-	} else {
-		index, _ = strconv.Atoi(idxStr)
-	}
+	index := navigationIndex(idxStr)
 
 	embed, components, err := BuildPixivSearchPost(query, typeOpt, sortOpt, index, nsfwOpt, nsfw, b)
 	if err != nil {
 		return err
 	}
 
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	return e.UpdateMessage(msgUpdate)
+	return e.UpdateMessage(pixivUpdate(embed, components))
 }
-

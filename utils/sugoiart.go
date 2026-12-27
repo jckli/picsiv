@@ -1,9 +1,5 @@
 package utils
 
-import (
-	"encoding/json"
-)
-
 type SugoiArtResponse struct {
 	Status      int    `json:"status"`
 	Url         string `json:"url"`
@@ -16,15 +12,5 @@ func RequestSugoiArt(orientation string) (*SugoiArtResponse, error) {
 	if orientation != "" {
 		url += "?o=" + orientation
 	}
-	resp, err := getRequest(url)
-	if err != nil {
-		return nil, err
-	}
-
-	respBody := SugoiArtResponse{}
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
-
-	return &respBody, nil
+	return getJSON[*SugoiArtResponse](url)
 }

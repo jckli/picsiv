@@ -22,7 +22,7 @@ func main() {
 
 	h := commands.CommandHandlers(picsiv)
 
-	client := picsiv.Setup(
+	client, err := picsiv.Setup(
 		bot.WithEventListeners(h),
 		bot.WithEventListenerFunc(picsiv.ReadyEvent),
 		bot.WithEventListenerFunc(func(e *events.MessageCreate) {
@@ -30,17 +30,11 @@ func main() {
 		}),
 	)
 
+	if err != nil {
+		picsiv.Logger.Error("Failed to initialize Discord client", "error", err)
+		os.Exit(1)
+	}
 	picsiv.Client = client
-
-	cache := picsiv.InitializeCache()
-	picsiv.Cache = cache
-	ticker := time.NewTicker(time.Minute * 30)
-	defer ticker.Stop()
-	go func() {
-		for range ticker.C {
-			picsiv.Cache = picsiv.InitializeCache()
-		}
-	}()
 
 	var guildIDs []snowflake.ID
 	if picsiv.Config.DevMode {
@@ -57,7 +51,7 @@ func main() {
 		)
 	}
 
-	err := handler.SyncCommands(client, commands.CommandList, guildIDs)
+	err = handler.SyncCommands(client, commands.CommandList, guildIDs)
 	if err != nil {
 		picsiv.Logger.Error(fmt.Sprintf("Failed to sync commands: %s", err.Error()))
 	}
@@ -67,6 +61,7 @@ func main() {
 	err = client.OpenGateway(ctx)
 	if err != nil {
 		picsiv.Logger.Error("Error while connecting: " + err.Error())
+		os.Exit(1)
 	}
 	defer client.Close(context.TODO())
 

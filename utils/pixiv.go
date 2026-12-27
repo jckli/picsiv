@@ -1,26 +1,18 @@
 package utils
 
 import (
-	"archive/zip"
-	"bytes"
-	"encoding/json"
-	"fmt"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"golang.org/x/net/html"
-	"image"
-	"image/draw"
-	"image/gif"
-	"image/jpeg"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark"
-	"github.com/andybons/gogif"
-	"github.com/valyala/fasthttp"
 )
 
 type HibiApiIllustResponse struct {
@@ -77,12 +69,18 @@ type HibiApiIllustResponse struct {
 	CommentAccessControl int  `json:"comment_access_control"`
 }
 
+type PixivPost struct {
+	*ParsedHibiApiIllust
+	Title, Author, Account, Avatar, Tags string
+	AuthorID                             int64
+	Views, Bookmarks                     int
+}
+
 type ParsedHibiApiIllust struct {
-	Nsfw         bool
-	Urls         []string
-	OriginalUrls []string
-	Ugoira       bool
-	Caption      string
+	Nsfw    bool
+	Urls    []string
+	Ugoira  bool
+	Caption string
 }
 
 type HibiApiUgoiraResponse struct {
@@ -104,22 +102,6 @@ type PximgApiResponse struct {
 	} `json:"data"`
 }
 
-type PixivCache struct {
-	Title   string `json:"title"`
-	Caption string `json:"caption"`
-	Author  struct {
-		ID       int64  `json:"id"`
-		Name     string `json:"name"`
-		Account  string `json:"account"`
-		ImageUrl string `json:"image_url"`
-	} `json:"author"`
-	TotalView      int      `json:"total_view"`
-	TotalBookmarks int      `json:"total_bookmarks"`
-	Urls           []string `json:"urls"`
-	OriginalUrls   []string `json:"original_urls"`
-	Tags           string   `json:"tags"`
-}
-
 func FormatTags(tags []struct {
 	Name           string `json:"name"`
 	TranslatedName string `json:"translated_name"`
@@ -127,7 +109,7 @@ func FormatTags(tags []struct {
 	if len(tags) == 0 {
 		return ""
 	}
-	var result []string
+	result := make([]string, 0, min(len(tags), 8))
 	maxTags := 8
 	if len(tags) < maxTags {
 		maxTags = len(tags)
@@ -179,21 +161,6 @@ func GetPublicApiUrl() string {
 	return strings.TrimSuffix(apiUrl, "/")
 }
 
-func PrefetchImage(url string) {
-	if url == "" {
-		return
-	}
-	go func() {
-		req := fasthttp.AcquireRequest()
-		resp := fasthttp.AcquireResponse()
-		defer fasthttp.ReleaseRequest(req)
-		defer fasthttp.ReleaseResponse(resp)
-		req.Header.SetMethod("GET")
-		req.SetRequestURI(url)
-		_ = client.Do(req, resp)
-	}()
-}
-
 func RequestPximgApi(mode, date string, nsfw bool) (*PximgApiResponse, error) {
 	rs := generateRandomString(10)
 	if mode != "" {
@@ -206,13 +173,8 @@ func RequestPximgApi(mode, date string, nsfw bool) (*PximgApiResponse, error) {
 	url := os.Getenv("PIXIV_API_URL") + "/v1/pixiv/illust/ranking/random/api" + "?_=" + rs + mode + date + "&nsfw=" + strconv.FormatBool(
 		nsfw,
 	)
-	resp, err := getRequest(url)
+	respBody, err := getJSON[*PximgApiResponse](url)
 	if err != nil {
-		return nil, err
-	}
-
-	respBody := PximgApiResponse{}
-	if err := json.Unmarshal(resp, &respBody); err != nil {
 		return nil, err
 	}
 
@@ -220,12 +182,11 @@ func RequestPximgApi(mode, date string, nsfw bool) (*PximgApiResponse, error) {
 		respBody.Data.Illust = respBody.Data.IllustPath
 	}
 
-	return &respBody, nil
+	return respBody, nil
 }
 
 func ConvertPixivImage(original string) string {
-	if strings.Contains(original, "https://i.pximg.net/") {
-		path := strings.Split(original, "https://i.pximg.net/")[1]
+	if path, ok := strings.CutPrefix(original, "https://i.pximg.net/"); ok {
 		return "https://pximg.jackli.dev/" + path
 	}
 	return original
@@ -250,32 +211,26 @@ type HibiApiUserResponse struct {
 
 func RequestHibiApiUser(id string) (*HibiApiUserResponse, error) {
 	url := os.Getenv("PIXIV_API_URL") + "/v1/pixiv/user/" + id + "/details"
-	resp, err := getRequest(url)
-	if err != nil {
-		return nil, err
-	}
+	return getJSON[*HibiApiUserResponse](url)
+}
 
-	respBody := HibiApiUserResponse{}
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
+// Navigation buttons reuse the same page. Callers must leave cached slices intact.
+var artworkLists = expirable.NewLRU[string, []HibiApiIllustResponse](24, nil, 30*time.Second)
 
-	return &respBody, nil
+func artworkList(url string) ([]HibiApiIllustResponse, error) {
+	if items, ok := artworkLists.Get(url); ok {
+		return items, nil
+	}
+	items, err := getJSON[[]HibiApiIllustResponse](url)
+	if err == nil && len(items) > 0 {
+		artworkLists.Add(url, items)
+	}
+	return items, err
 }
 
 func RequestHibiApiUserIllusts(id string) ([]HibiApiIllustResponse, error) {
 	url := os.Getenv("PIXIV_API_URL") + "/v1/pixiv/user/" + id + "/illusts"
-	resp, err := getRequest(url)
-	if err != nil {
-		return nil, err
-	}
-
-	var respBody []HibiApiIllustResponse
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
-
-	return respBody, nil
+	return artworkList(url)
 }
 
 func RequestHibiApiRanking(mode, date string) ([]HibiApiIllustResponse, error) {
@@ -291,17 +246,7 @@ func RequestHibiApiRanking(mode, date string) ([]HibiApiIllustResponse, error) {
 		url += "?" + strings.Join(params, "&")
 	}
 
-	resp, err := getRequest(url)
-	if err != nil {
-		return nil, err
-	}
-
-	var respBody []HibiApiIllustResponse
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
-
-	return respBody, nil
+	return artworkList(url)
 }
 
 func RequestHibiApiSearch(word, target, sort string) ([]HibiApiIllustResponse, error) {
@@ -313,171 +258,54 @@ func RequestHibiApiSearch(word, target, sort string) ([]HibiApiIllustResponse, e
 		reqUrl += "&sort=" + url.QueryEscape(sort)
 	}
 
-	resp, err := getRequest(reqUrl)
-	if err != nil {
-		return nil, err
-	}
-
-	var respBody []HibiApiIllustResponse
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
-
-	return respBody, nil
+	return artworkList(reqUrl)
 }
 
 func RequestHibiApiIllust(id string) (*HibiApiIllustResponse, error) {
 	url := os.Getenv("PIXIV_API_URL") + "/v1/pixiv/illust/" + id + "/details"
-	resp, err := getRequest(url)
-	if err != nil {
-		return nil, err
-	}
-
-	respBody := HibiApiIllustResponse{}
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
-
-	return &respBody, nil
+	return getJSON[*HibiApiIllustResponse](url)
 }
 
-func RequestHibiApiUgoria(id string) (*HibiApiUgoiraResponse, error) {
+func RequestHibiApiUgoira(id string) (*HibiApiUgoiraResponse, error) {
 	url := os.Getenv("PIXIV_API_URL") + "/v1/pixiv/ugoira_metadata/" + id
-	resp, err := getRequest(url)
-	if err != nil {
-		return nil, err
-	}
-
-	respBody := HibiApiUgoiraResponse{}
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
-
-	return &respBody, nil
+	return getJSON[*HibiApiUgoiraResponse](url)
 }
 
-func ParseHibiApiIllust(illustResp *HibiApiIllustResponse) (*ParsedHibiApiIllust, bool) {
-	if illustResp == nil {
+func ParseHibiApiIllust(illust *HibiApiIllustResponse) (*ParsedHibiApiIllust, bool) {
+	if illust == nil {
 		return nil, false
 	}
-	mainUrl := "https://pximg.jackli.dev/"
-	ugoira := illustResp.Type == "ugoira"
-	nsfw := illustResp.SanityLevel >= 5
-	urls := []string{}
-	originalUrls := []string{}
-
-	if len(illustResp.MetaPages) > 0 {
-		for _, page := range illustResp.MetaPages {
-			rawOrigUrl := page.ImageUrls.Original
-			if rawOrigUrl == "" {
-				rawOrigUrl = page.ImageUrls.Large
-			}
-			if rawOrigUrl == "" {
-				rawOrigUrl = page.ImageUrls.Medium
-			}
-			origPath := strings.Split(rawOrigUrl, "https://i.pximg.net/")[1]
-			urls = append(urls, mainUrl+origPath)
-			originalUrls = append(originalUrls, mainUrl+origPath)
-		}
-	} else {
-		rawOrigUrl := illustResp.MetaSinglePage.OriginalImageUrl
-		if rawOrigUrl == "" {
-			rawOrigUrl = illustResp.ImageUrls.Large
-		}
-		if rawOrigUrl == "" {
-			rawOrigUrl = illustResp.ImageUrls.Medium
-		}
-		if rawOrigUrl != "" {
-			origPath := strings.Split(rawOrigUrl, "https://i.pximg.net/")[1]
-			urls = append(urls, mainUrl+origPath)
-			originalUrls = append(originalUrls, mainUrl+origPath)
-		}
+	result := &ParsedHibiApiIllust{
+		Nsfw:    illust.SanityLevel >= 5 || illust.XRestrict >= 1,
+		Ugoira:  illust.Type == "ugoira",
+		Caption: ConvertMarkdown(illust.Caption),
 	}
-
-	cleanedCaption, err := markdownConverter.ConvertString(illustResp.Caption)
-	if err != nil {
-		cleanedCaption = illustResp.Caption
+	if len(illust.MetaPages) == 0 {
+		asset := firstImage(illust.MetaSinglePage.OriginalImageUrl, illust.ImageUrls.Large, illust.ImageUrls.Medium)
+		if asset == "" {
+			return result, result.Ugoira
+		}
+		result.Urls = []string{asset}
+		return result, true
 	}
-
-	return &ParsedHibiApiIllust{
-		Nsfw:         nsfw,
-		Urls:         urls,
-		OriginalUrls: originalUrls,
-		Ugoira:       ugoira,
-		Caption:      cleanedCaption,
-	}, true
+	result.Urls = make([]string, len(illust.MetaPages))
+	for i, page := range illust.MetaPages {
+		asset := firstImage(page.ImageUrls.Original, page.ImageUrls.Large, page.ImageUrls.Medium)
+		if asset == "" {
+			return nil, false
+		}
+		result.Urls[i] = asset
+	}
+	return result, true
 }
 
-func ParseHibiApiUgoira(ugoiraResp *HibiApiUgoiraResponse) (*bytes.Buffer, error) {
-	rawZipUrl := ugoiraResp.ZipUrls.Medium
-	path := strings.Split(rawZipUrl, "https://i.pximg.net/")[1]
-	mirrorUrl := "https://pximg.jackli.dev/" + path
-
-	req := fasthttp.AcquireRequest()
-	resp := fasthttp.AcquireResponse()
-	defer fasthttp.ReleaseRequest(req)
-	defer fasthttp.ReleaseResponse(resp)
-
-	req.SetRequestURI(mirrorUrl)
-	if err := client.Do(req, resp); err != nil {
-		return nil, err
-	}
-
-	zipReader, err := zip.NewReader(bytes.NewReader(resp.Body()), int64(len(resp.Body())))
-	if err != nil {
-		return nil, err
-	}
-
-	if len(zipReader.File) == 0 {
-		return nil, fmt.Errorf("zip file contains no frames")
-	}
-
-	f0, err := zipReader.File[0].Open()
-	if err != nil {
-		return nil, err
-	}
-	img0, err := jpeg.Decode(f0)
-	if err != nil {
-		f0.Close()
-		return nil, err
-	}
-	f0.Close()
-
-	b0 := img0.Bounds()
-	quantizer := gogif.MedianCutQuantizer{NumColor: 256}
-	globalPaletted := image.NewPaletted(b0, nil)
-	quantizer.Quantize(globalPaletted, b0, img0, image.Point{})
-
-	globalPalette := globalPaletted.Palette
-
-	g := &gif.GIF{}
-	for i, f := range zipReader.File {
-		rc, err := f.Open()
-		if err != nil {
-			return nil, err
+func firstImage(urls ...string) string {
+	for _, url := range urls {
+		if strings.HasPrefix(url, "https://i.pximg.net/") {
+			return ConvertPixivImage(url)
 		}
-
-		img, err := jpeg.Decode(rc)
-		if err != nil {
-			rc.Close()
-			return nil, err
-		}
-
-		b := img.Bounds()
-		palettedImage := image.NewPaletted(b, globalPalette)
-		draw.FloydSteinberg.Draw(palettedImage, b, img, image.Point{})
-		g.Image = append(g.Image, palettedImage)
-		g.Delay = append(g.Delay, ugoiraResp.Frames[i].Delay/10)
-		rc.Close()
 	}
-
-	gifBuffer := &bytes.Buffer{}
-	err = gif.EncodeAll(gifBuffer, g)
-	if err != nil {
-		return nil, err
-	}
-
-	return gifBuffer, nil
+	return ""
 }
 
 func renderChildrenOnly(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {

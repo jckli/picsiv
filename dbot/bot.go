@@ -2,6 +2,7 @@ package dbot
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -13,7 +14,7 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
-	"log/slog"
+	"github.com/jckli/picsiv/utils"
 
 	lru "github.com/hashicorp/golang-lru/v2/expirable"
 )
@@ -28,7 +29,7 @@ type Bot struct {
 	Client  *bot.Client
 	Logger  *slog.Logger
 	Version string
-	Cache   *lru.LRU[string, string]
+	Cache   *lru.LRU[string, *utils.PixivPost]
 	Config  Config
 }
 
@@ -42,7 +43,7 @@ func New(version string) *Bot {
 		Client:  nil,
 		Logger:  logger,
 		Version: version,
-		Cache:   nil,
+		Cache:   lru.NewLRU[string, *utils.PixivPost](300, nil, 30*time.Minute),
 		Config: Config{
 			Token:       os.Getenv("TOKEN"),
 			DevMode:     os.Getenv("DEV_MODE") == "true",
@@ -51,7 +52,7 @@ func New(version string) *Bot {
 	}
 }
 
-func (b *Bot) Setup(opts ...bot.ConfigOpt) *bot.Client {
+func (b *Bot) Setup(opts ...bot.ConfigOpt) (*bot.Client, error) {
 	defaultOpts := []bot.ConfigOpt{
 		bot.WithLogger(b.Logger),
 		bot.WithGatewayConfigOpts(
@@ -68,15 +69,7 @@ func (b *Bot) Setup(opts ...bot.ConfigOpt) *bot.Client {
 
 	opts = append(defaultOpts, opts...)
 
-	client, err := disgo.New(
-		b.Config.Token,
-		opts...,
-	)
-	if err != nil {
-		b.Logger.Error("Error while building DisGo client: " + err.Error())
-	}
-
-	return client
+	return disgo.New(b.Config.Token, opts...)
 }
 
 func (b *Bot) ReadyEvent(_ *events.Ready) {
@@ -90,11 +83,4 @@ func (b *Bot) ReadyEvent(_ *events.Ready) {
 	}
 
 	b.Logger.Info("Bot presence set successfully.")
-}
-
-func (b *Bot) InitializeCache() *lru.LRU[string, string] {
-	c := lru.NewLRU[string, string](300, nil, time.Minute*30)
-	b.Logger.Info("Cache initialized.")
-
-	return c
 }

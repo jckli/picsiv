@@ -192,7 +192,7 @@ func PixivRandomHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	data := e.SlashCommandInteractionData()
 	sort := data.String("sort")
 	date := data.String("date")
-	nsfw := data.Bool("nsfw")
+	nsfw := data.Bool("nsfw") || strings.Contains(sort, "r18")
 
 	if date != "" {
 		_, err := time.Parse("2006-01-02", date)
@@ -224,10 +224,6 @@ func PixivRandomHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 		return err
 	}
 
-	if strings.Contains(sort, "r18") {
-		nsfw = true
-	}
-
 	resp, err := utils.RequestPximgApi(sort, date, nsfw)
 	if err != nil || resp == nil || resp.Status != 200 {
 		return errorHandler(e)
@@ -239,29 +235,7 @@ func PixivRandomHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, file, components, buildErr := BuildPixivPost(id, channelNsfw, b)
-	if buildErr != nil {
-		embed = discord.NewEmbed().
-			WithTitle("Error").
-			WithDescription(buildErr.Error()).
-			WithColor(0xff524f)
-		_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
-			Embeds: &[]discord.Embed{embed},
-		})
-		return err
-	}
-
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if file != nil {
-		msgUpdate.Files = []*discord.File{file}
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	_, err = e.UpdateInteractionResponse(msgUpdate)
-	return err
+	return respondPixiv(e, embed, file, components, buildErr)
 }
 
 func PixivIllustHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -289,29 +263,7 @@ func PixivIllustHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, file, components, buildErr := BuildPixivPost(id, nsfw, b)
-	if buildErr != nil {
-		embed = discord.NewEmbed().
-			WithTitle("Error").
-			WithDescription(buildErr.Error()).
-			WithColor(0xff524f)
-		_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
-			Embeds: &[]discord.Embed{embed},
-		})
-		return err
-	}
-
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if file != nil {
-		msgUpdate.Files = []*discord.File{file}
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	_, err = e.UpdateInteractionResponse(msgUpdate)
-	return err
+	return respondPixiv(e, embed, file, components, buildErr)
 }
 
 func PixivUserHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -339,26 +291,7 @@ func PixivUserHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, components, buildErr := BuildPixivUserPost(id, 0, nsfw, b)
-	if buildErr != nil {
-		embed = discord.NewEmbed().
-			WithTitle("Error").
-			WithDescription(buildErr.Error()).
-			WithColor(0xff524f)
-		_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
-			Embeds: &[]discord.Embed{embed},
-		})
-		return err
-	}
-
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	_, err = e.UpdateInteractionResponse(msgUpdate)
-	return err
+	return respondPixiv(e, embed, nil, components, buildErr)
 }
 
 func PixivRankingHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -391,26 +324,7 @@ func PixivRankingHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, components, buildErr := BuildPixivRankingPost(mode, date, 0, nsfw, b)
-	if buildErr != nil {
-		embed = discord.NewEmbed().
-			WithTitle("Error").
-			WithDescription(buildErr.Error()).
-			WithColor(0xff524f)
-		_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
-			Embeds: &[]discord.Embed{embed},
-		})
-		return err
-	}
-
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	_, err = e.UpdateInteractionResponse(msgUpdate)
-	return err
+	return respondPixiv(e, embed, nil, components, buildErr)
 }
 
 func PixivSearchHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -431,26 +345,25 @@ func PixivSearchHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, components, buildErr := BuildPixivSearchPost(query, typeOpt, sortOpt, 0, nsfwOpt, nsfw, b)
-	if buildErr != nil {
-		embed = discord.NewEmbed().
-			WithTitle("Error").
-			WithDescription(buildErr.Error()).
-			WithColor(0xff524f)
-		_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
-			Embeds: &[]discord.Embed{embed},
-		})
-		return err
-	}
-
-	msgUpdate := discord.MessageUpdate{
-		Embeds: &[]discord.Embed{embed},
-	}
-	if len(components) > 0 {
-		msgUpdate.Components = &components
-	}
-
-	_, err = e.UpdateInteractionResponse(msgUpdate)
-	return err
+	return respondPixiv(e, embed, nil, components, buildErr)
 }
 
+func pixivUpdate(embed discord.Embed, components []discord.LayoutComponent) discord.MessageUpdate {
+	update := discord.MessageUpdate{Embeds: &[]discord.Embed{embed}}
+	if len(components) > 0 {
+		update.Components = &components
+	}
+	return update
+}
 
+func respondPixiv(e *handler.CommandEvent, embed discord.Embed, file *discord.File, components []discord.LayoutComponent, buildErr error) error {
+	if buildErr != nil {
+		embed = discord.NewEmbed().WithTitle("Error").WithDescription(buildErr.Error()).WithColor(0xff524f)
+	}
+	update := pixivUpdate(embed, components)
+	if file != nil {
+		update.Files = []*discord.File{file}
+	}
+	_, err := e.UpdateInteractionResponse(update)
+	return err
+}

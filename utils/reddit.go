@@ -2,7 +2,6 @@ package utils
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"strconv"
 )
 
@@ -22,17 +21,7 @@ func RequestReddit(subreddit, timeperiod string, nsfw bool) (*RedditResponse, er
 	url := "https://reddit.jackli.dev/" + subreddit + "/api?_=" + rs + timeperiod + "&nsfw=" + strconv.FormatBool(
 		nsfw,
 	)
-	resp, err := getRequest(url)
-	if err != nil {
-		return nil, err
-	}
-
-	respBody := RedditResponse{}
-	if err := json.Unmarshal(resp, &respBody); err != nil {
-		return nil, err
-	}
-
-	return &respBody, nil
+	return getJSON[*RedditResponse](url)
 }
 
 func generateRandomString(length int) string {
