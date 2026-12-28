@@ -26,17 +26,17 @@ var (
 	memberPattern   = regexp.MustCompile(`member\.php\?id=(\d+)`)
 )
 
-func pageButtons(prefix string, page, total int) []discord.LayoutComponent {
+func pageButtons(pattern, label string, page, total int) []discord.LayoutComponent {
 	if total <= 1 {
 		return nil
 	}
 	row := discord.NewActionRow().AddComponents(
-		discord.NewDangerButton("", prefix+strconv.Itoa(page-1)).
+		discord.NewDangerButton("", fmt.Sprintf(pattern, page-1)).
 			WithEmoji(discord.ComponentEmoji{Name: "◀"}).
 			WithDisabled(page == 1),
-		discord.NewSecondaryButton(fmt.Sprintf("%d/%d", page, total), "page-counter").
+		discord.NewSecondaryButton(fmt.Sprintf("%s%d/%d", label, page, total), "counter-"+label).
 			WithDisabled(true),
-		discord.NewSuccessButton("", prefix+strconv.Itoa(page+1)).
+		discord.NewSuccessButton("", fmt.Sprintf(pattern, page+1)).
 			WithEmoji(discord.ComponentEmoji{Name: "▶"}).
 			WithDisabled(page == total),
 	)
@@ -104,7 +104,7 @@ func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 		return fmt.Errorf("invalid Pixiv page %q", page)
 	}
 	embed := artworkEmbed(id, c).WithImage(c.Urls[pageInt-1])
-	components := pageButtons("/pixiv/"+id+"/page/", pageInt, len(c.Urls))
+	components := pageButtons("/pixiv/"+id+"/page/%d", "", pageInt, len(c.Urls))
 	return e.UpdateMessage(pixivUpdate(embed, components))
 }
 
@@ -149,7 +149,7 @@ func BuildPixivPost(id string, isNSFWChannel bool, b *dbot.Bot) (discord.Embed, 
 	}
 
 	embed = embed.WithImage(illust.Urls[0])
-	components := pageButtons("/pixiv/"+id+"/page/", 1, len(illust.Urls))
+	components := pageButtons("/pixiv/"+id+"/page/%d", "", 1, len(illust.Urls))
 	return embed, nil, components, nil
 }
 

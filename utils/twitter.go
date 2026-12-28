@@ -11,6 +11,7 @@ import (
 
 type TweetMedia struct{ Type, URL string }
 type Tweet struct {
+	Quote                    *Tweet
 	ID, Text                 string
 	Replies, Retweets, Likes int64
 	Views                    *int64

@@ -25,19 +25,43 @@ func compactCount(n int64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + []string{"", "K", "M", "B"}[unit]
 }
 
-func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page int) discord.MessageCreate {
+func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page, quotePage int) discord.MessageCreate {
 	if t.Sensitive && !nsfw {
 		return msg.WithContent("This post is marked sensitive. Open it in an age-restricted channel.")
 	}
+	q := t.Quote
+	if q != nil && (q.Author.Protected || q.Author.Handle == "" || !numericPattern.MatchString(q.ID) || q.ID == t.ID) {
+		q = nil
+	}
+	limit := 4000
+	if q != nil {
+		limit = 2500
+	}
+	prefix := "/twitter/" + t.ID + "/page/"
+	msg = appendTweet(msg, t, page, limit, prefix+"%d:"+strconv.Itoa(quotePage), false)
+	if q == nil {
+		return msg
+	}
+	if q.Sensitive && !nsfw {
+		return msg.AddEmbeds(discord.NewEmbed().WithDescription("The quoted post is marked sensitive."))
+	}
+	return appendTweet(msg, q, quotePage, limit, prefix+strconv.Itoa(page)+":%d", true)
+}
+
+func appendTweet(msg discord.MessageCreate, t *utils.Tweet, page, limit int, pattern string, quoted bool) discord.MessageCreate {
+	title, label, color := "View post on X", "Post ", 0x1d9bf0
+	if quoted {
+		title, label, color = "↳ View quoted post", "Quote ", 0x15689e
+	}
 	original := "https://x.com/i/status/" + t.ID
 	text := t.Text
-	if len(text) > 4000 {
-		text = strings.ToValidUTF8(text[:3997], "") + "…"
+	if len(text) > limit {
+		text = strings.ToValidUTF8(text[:limit-3], "") + "…"
 	}
-	embed := discord.NewEmbed().WithTitle("View post on X").WithURL(original).
+	embed := discord.NewEmbed().WithTitle(title).WithURL(original).
 		WithAuthorName(fmt.Sprintf("%s (@%s)", t.Author.Name, t.Author.Handle)).
 		WithAuthorURL("https://x.com/"+t.Author.Handle).
-		WithDescription(text).WithColor(0x1d9bf0).
+		WithDescription(text).WithColor(color).
 		AddField("❤️", compactCount(t.Likes), true).
 		AddField("🔁", compactCount(t.Retweets), true).
 		AddField("💬", compactCount(t.Replies), true).
@@ -56,7 +80,9 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page i
 	var videos []string
 	media := t.Media.All
 	if len(media) > 4 {
-		msg = msg.WithComponents(pageButtons("/twitter/"+t.ID+"/page/", page, (len(media)+3)/4)...)
+		total := (len(media) + 3) / 4
+		page = min(total, max(1, page))
+		msg = msg.AddComponents(pageButtons(pattern, label, page, total)...)
 		media = media[(page-1)*4 : min(page*4, len(media))]
 	}
 	for _, m := range media {
@@ -78,12 +104,15 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page i
 	}
 	if len(videos) > 0 {
 		links := strings.Join(videos, "\n")
-		if len(links) > 2000 {
-			return msg.WithContent("https://fixupx.com/i/status/" + t.ID)
+		if len(links) > 999 {
+			links = "https://fixupx.com/i/status/" + t.ID
+		}
+		if msg.Content != "" {
+			links = msg.Content + "\n" + links
 		}
 		msg = msg.WithContent(links)
 	}
-	return msg.WithEmbeds(embeds...)
+	return msg.AddEmbeds(embeds...)
 }
 
 func twitterPage(e *handler.ComponentEvent, b *dbot.Bot) error {
@@ -101,11 +130,16 @@ func twitterPage(e *handler.ComponentEvent, b *dbot.Bot) error {
 	if err != nil {
 		return err
 	}
-	page, err := strconv.Atoi(e.Vars["page"])
-	if err != nil || page < 1 || page > (len(t.Media.All)+3)/4 {
+	main, quote, paired := strings.Cut(e.Vars["page"], ":")
+	if !paired {
+		quote = "1"
+	}
+	page, err := strconv.Atoi(main)
+	quotePage, quoteErr := strconv.Atoi(quote)
+	if err != nil || quoteErr != nil || page < 1 || quotePage < 1 {
 		return fmt.Errorf("invalid Twitter page")
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), t, channelNSFW(channel, e.Client()), page)
+	msg := twitterPreview(discord.NewMessageCreate(), t, channelNSFW(channel, e.Client()), page, quotePage)
 	_, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(msg.Content).WithEmbeds(msg.Embeds...).WithComponents(msg.Components...).WithAllowedMentions(&discord.AllowedMentions{}))
 	return err
 }
