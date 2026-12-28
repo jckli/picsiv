@@ -11,7 +11,7 @@ import (
 )
 
 type Platforms struct {
-	PixivOff  bool `bson:"pixivOff"`
+	Pixiv     bool `bson:"pixiv"`
 	Twitter   bool `bson:"twitter"`
 	Instagram bool `bson:"instagram"`
 	TikTok    bool `bson:"tiktok"`
@@ -50,6 +50,7 @@ func (s *Store) load(ctx context.Context) error {
 			ID     string    `bson:"_id"`
 			Picsiv Platforms `bson:"picsiv"`
 		}
+		doc.Picsiv.Pixiv = true
 		if err := cursor.Decode(&doc); err != nil {
 			return err
 		}
@@ -66,7 +67,7 @@ func (s *Store) Get(id string) Platforms {
 			return v.(Platforms)
 		}
 	}
-	return Platforms{}
+	return Platforms{Pixiv: true}
 }
 
 func (s *Store) Save(id string, change func(*Platforms)) (Platforms, error) {

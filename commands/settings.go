@@ -27,7 +27,7 @@ func settingsRow(p settings.Platforms) discord.ActionRowComponent {
 		return discord.NewSecondaryButton(name+" · Off", "/settings/"+key+"/on")
 	}
 	return discord.NewActionRow(
-		button("Pixiv", "pixiv", !p.PixivOff),
+		button("Pixiv", "pixiv", p.Pixiv),
 		button("Twitter / X", "twitter", p.Twitter),
 		button("Instagram", "instagram", p.Instagram),
 		button("TikTok", "tiktok", p.TikTok),
@@ -63,7 +63,7 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 		p, err := b.Settings.Save(e.GuildID().String(), func(p *settings.Platforms) {
 			switch e.Vars["platform"] {
 			case "pixiv":
-				p.PixivOff = !on
+				p.Pixiv = on
 			case "twitter":
 				p.Twitter = on
 			case "instagram":

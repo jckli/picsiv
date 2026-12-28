@@ -8,7 +8,7 @@ import (
 )
 
 func TestPreview(t *testing.T) {
-	all := settings.Platforms{Twitter: true, Instagram: true, TikTok: true}
+	all := settings.Platforms{Pixiv: true, Twitter: true, Instagram: true, TikTok: true}
 	for _, tc := range []struct{ input, id, tweetID, url string }{
 		{"https://www.pixiv.net/en/artworks/123?x=4", "123", "", ""},
 		{"https://x.com/user/status/123?s=secret", "", "123", ""},
@@ -25,11 +25,11 @@ func TestPreview(t *testing.T) {
 		if id != tc.id || twitterID != tc.tweetID || url != tc.url {
 			t.Errorf("%s got %q %q", tc.input, id, url)
 		}
-		if _, tid, url := preview(tc.input, settings.Platforms{}); tid != "" || url != "" {
+		if _, tid, url := preview(tc.input, settings.Platforms{Pixiv: true}); tid != "" || url != "" {
 			t.Errorf("enabled by default: %s", url)
 		}
 	}
-	if id, _, _ := preview("https://pixiv.net/artworks/123", settings.Platforms{PixivOff: true}); id != "" {
+	if id, _, _ := preview("https://pixiv.net/artworks/123", settings.Platforms{}); id != "" {
 		t.Fatal("pixiv disabled")
 	}
 }

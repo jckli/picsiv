@@ -36,7 +36,7 @@ func preview(content string, p settings.Platforms) (pixivID, tweetID, social str
 		host := strings.ToLower(u.Host)
 		switch host {
 		case "pixiv.net", "www.pixiv.net":
-			if !p.PixivOff {
+			if p.Pixiv {
 				if m := pixivPath.FindStringSubmatch(path); m != nil {
 					return m[1], "", ""
 				}
