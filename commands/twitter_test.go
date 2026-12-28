@@ -16,7 +16,7 @@ func TestTwitterPreview(t *testing.T) {
 		{Type: "video", URL: "https://video.twimg.com.example.org/b.mp4"},
 	}
 	msg := twitterPreview(post, true, true, 1, 1, false)
-	if len(msg.Embeds) != 2 || msg.Embeds[0].Description != "💖0 🔁0 💬0" || msg.Embeds[0].Image.URL != post.Media.All[0].URL || msg.Embeds[0].URL != msg.Embeds[1].URL || msg.Content != post.Media.All[2].URL {
+	if len(msg.Embeds) != 2 || msg.Embeds[0].Description != "`💖0 🔁0 💬0`" || msg.Embeds[0].Image.URL != post.Media.All[0].URL || msg.Embeds[0].URL != msg.Embeds[1].URL || msg.Content != post.Media.All[2].URL {
 		t.Fatal("unexpected gallery or video")
 	}
 	blocked := twitterPreview(post, false, true, 1, 1, false)
@@ -44,7 +44,7 @@ func TestTwitterGallery(t *testing.T) {
 	if first.Timestamp.Unix() != post.CreatedTimestamp || first.Footer.Text != "X/Twitter" || first.Footer.IconURL == "" {
 		t.Fatal("incorrect footer")
 	}
-	if len(first.Fields) != 0 || first.Description != "Caption\n\n💖3.54K 🔁610 💬128 👀120K" {
+	if len(first.Fields) != 0 || first.Description != "Caption\n\n`💖3.54K 🔁610 💬128 👀120K`" {
 		t.Fatal(first.Description)
 	}
 	for i, e := range msg.Embeds {

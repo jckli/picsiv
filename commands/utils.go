@@ -29,6 +29,7 @@ func compactCount(n int64) string {
 }
 
 func withStats(text, stats string) string {
+	stats = "`" + stats + "`"
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return stats
