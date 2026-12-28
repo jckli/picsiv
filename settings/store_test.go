@@ -3,6 +3,8 @@ package settings
 import (
 	"os"
 	"testing"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestStoreReload(t *testing.T) {
@@ -12,6 +14,9 @@ func TestStoreReload(t *testing.T) {
 	}
 	s, err := Open(uri)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.collection.InsertOne(t.Context(), bson.M{"_id": "1", "other": true}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.Save("1", func(p *Platforms) { p.Twitter = true })
@@ -24,6 +29,10 @@ func TestStoreReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	filter := bson.M{"_id": "1", "picsiv.twitter": true, "other": true, "twitter": bson.M{"$exists": false}}
+	if err := s.collection.FindOne(t.Context(), filter).Err(); err != nil {
+		t.Fatal(err)
+	}
 	if s.Get("1") != (Platforms{Twitter: true}) || s.Get("2") != (Platforms{}) {
 		t.Fatal("incorrect settings after reconnect")
 	}

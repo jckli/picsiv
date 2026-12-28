@@ -40,20 +40,20 @@ func Open(uri string) (*Store, error) {
 }
 
 func (s *Store) load(ctx context.Context) error {
-	cursor, err := s.collection.Find(ctx, bson.D{})
+	cursor, err := s.collection.Find(ctx, bson.M{"picsiv": bson.M{"$type": "object"}}, options.Find().SetProjection(bson.M{"picsiv": 1}))
 	if err != nil {
 		return err
 	}
 	defer cursor.Close(ctx)
 	for cursor.Next(ctx) {
 		var doc struct {
-			ID        string `bson:"_id"`
-			Platforms `bson:",inline"`
+			ID     string    `bson:"_id"`
+			Picsiv Platforms `bson:"picsiv"`
 		}
 		if err := cursor.Decode(&doc); err != nil {
 			return err
 		}
-		s.guilds.Store(doc.ID, doc.Platforms)
+		s.guilds.Store(doc.ID, doc.Picsiv)
 	}
 	return cursor.Err()
 }
@@ -76,7 +76,7 @@ func (s *Store) Save(id string, change func(*Platforms)) (Platforms, error) {
 	change(&p)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, err := s.collection.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": p}, options.UpdateOne().SetUpsert(true))
+	_, err := s.collection.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": bson.M{"picsiv": p}}, options.UpdateOne().SetUpsert(true))
 	if err == nil {
 		s.guilds.Store(id, p)
 	}
