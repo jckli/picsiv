@@ -2,11 +2,26 @@ package commands
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/jckli/picsiv/utils"
 )
+
+func compactCount(n int64) string {
+	if n < 1000 {
+		return strconv.FormatInt(n, 10)
+	}
+	value := float64(n)
+	unit := 0
+	for value >= 999.95 && unit < 3 {
+		value /= 1000
+		unit++
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + []string{"", "K", "M", "B"}[unit]
+}
 
 func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool) discord.MessageCreate {
 	if t.Sensitive && !nsfw {
@@ -17,10 +32,17 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool) discor
 	if len(text) > 4000 {
 		text = strings.ToValidUTF8(text[:3997], "") + "…"
 	}
-	embed := discord.NewEmbed().WithTitle("View post on X").WithURL(original).
+	stats := fmt.Sprintf("❤️ %s   🔁 %s   💬 %s", compactCount(t.Likes), compactCount(t.Retweets), compactCount(t.Replies))
+	if t.Views != nil {
+		stats += "   👁️ " + compactCount(*t.Views)
+	}
+	embed := discord.NewEmbed().WithURL(original).WithAuthorURL(original).
 		WithAuthorName(fmt.Sprintf("%s (@%s)", t.Author.Name, t.Author.Handle)).
 		WithDescription(text).WithColor(0x1d9bf0).
-		WithFooterText(fmt.Sprintf("%d replies · %d reposts · %d likes", t.Replies, t.Retweets, t.Likes))
+		WithFooterText(stats + "   ·   𝕏 Twitter")
+	if t.CreatedTimestamp > 0 {
+		embed = embed.WithTimestamp(time.Unix(t.CreatedTimestamp, 0).UTC())
+	}
 	if strings.HasPrefix(t.Author.Avatar, "https://pbs.twimg.com/") {
 		embed = embed.WithAuthorIcon(t.Author.Avatar)
 	}

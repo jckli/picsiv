@@ -13,7 +13,9 @@ type TweetMedia struct{ Type, URL string }
 type Tweet struct {
 	ID, Text                 string
 	Replies, Retweets, Likes int64
-	Sensitive                bool `json:"possibly_sensitive"`
+	Views                    *int64
+	CreatedTimestamp         int64 `json:"created_timestamp"`
+	Sensitive                bool  `json:"possibly_sensitive"`
 	Author                   struct {
 		Name      string
 		Handle    string `json:"screen_name"`

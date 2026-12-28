@@ -24,3 +24,26 @@ func TestTwitterPreview(t *testing.T) {
 		t.Fatal("sensitive post leaked across channels")
 	}
 }
+
+func TestTwitterGallery(t *testing.T) {
+	views := int64(124000)
+	post := &utils.Tweet{ID: "42", Likes: 18294, Retweets: 2431, Replies: 128, Views: &views, CreatedTimestamp: 1666809958}
+	post.Author.Name = "Artist"
+	post.Author.Handle = "artist"
+	for _, name := range []string{"a", "b", "c", "d"} {
+		post.Media.All = append(post.Media.All, utils.TweetMedia{Type: "photo", URL: "https://pbs.twimg.com/media/" + name + ".jpg?name=orig"})
+	}
+	msg := twitterPreview(discord.NewMessageCreate(), post, false)
+	if len(msg.Embeds) != 4 {
+		t.Fatal("missing photos")
+	}
+	first := msg.Embeds[0]
+	if first.Title != "" || first.Author.URL != "https://x.com/i/status/42" || first.Timestamp.Unix() != post.CreatedTimestamp || first.Footer.Text != "❤️ 18.3K   🔁 2.4K   💬 128   👁️ 124K   ·   𝕏 Twitter" {
+		t.Fatalf("unexpected preview: %+v", first)
+	}
+	for i, e := range msg.Embeds {
+		if e.URL != first.URL || e.Image.URL != post.Media.All[i].URL || i > 0 && (e.Author != nil || e.Footer != nil) {
+			t.Fatalf("unexpected gallery item %d", i)
+		}
+	}
+}
