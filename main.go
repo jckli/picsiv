@@ -35,6 +35,13 @@ func main() {
 	client, err := picsiv.Setup(
 		bot.WithEventListeners(h),
 		bot.WithEventListenerFunc(picsiv.ReadyEvent),
+		bot.WithEventListenerFunc(func(e *events.GuildLeave) {
+			if picsiv.Settings != nil {
+				if err := picsiv.Settings.Remove(e.GuildID.String()); err != nil {
+					picsiv.Logger.Error("Failed to remove server settings", "guild", e.GuildID, "error", err)
+				}
+			}
+		}),
 		bot.WithEventListenerFunc(func(e *events.MessageCreate) {
 			commands.OnMessageCreate(e, picsiv)
 		}),

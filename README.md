@@ -22,6 +22,8 @@ Twitter/X sends the numeric post ID to [FxTwitter](https://github.com/FxEmbed/Fx
 
 Instagram and TikTok use kkinstagram.com and kktiktok.com without query strings or fragments. Those providers control playback and filtering. Pixiv keeps its own channel checks and direct GIF uploads.
 
+When Discord reports that Picsiv left a server, Picsiv clears its cached settings and removes the `picsiv` field. It deletes the document only if just `_id` remains. Temporary Discord outages do not trigger cleanup.
+
 For persistent settings, set `MONGODB_URI` in `default/picsiv-secrets` and restart the deployment. Give the dedicated account read/write access to the `sage` database. In `sage.cypher`, `_id` is the Discord server ID string and `picsiv` holds the platform toggles. The single replica loads these settings on startup. Without a working connection at startup, Picsiv uses defaults and disables settings changes.
 
 ## screenshots

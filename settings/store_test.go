@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func TestStoreReload(t *testing.T) {
@@ -38,5 +39,21 @@ func TestStoreReload(t *testing.T) {
 	}
 	if s.Get("1") != (Platforms{Pixiv: true, Twitter: true}) || s.Get("2") != (Platforms{Pixiv: true}) || s.Get("3").Pixiv {
 		t.Fatal("incorrect settings after reconnect")
+	}
+
+	for _, id := range []string{"1", "3", "3"} {
+		if err := s.Remove(id); err != nil {
+			t.Fatal(err)
+		}
+		if s.Get(id) != (Platforms{Pixiv: true}) {
+			t.Fatal("cached settings survived removal")
+		}
+	}
+	shared := bson.M{"_id": "1", "other": true, "picsiv": bson.M{"$exists": false}}
+	if err := s.collection.FindOne(t.Context(), shared).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.collection.FindOne(t.Context(), bson.M{"_id": "3"}).Err(); err != mongo.ErrNoDocuments {
+		t.Fatalf("expected empty document to be removed, got %v", err)
 	}
 }

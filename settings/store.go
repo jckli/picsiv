@@ -83,3 +83,22 @@ func (s *Store) Save(id string, change func(*Platforms)) (Platforms, error) {
 	}
 	return p, err
 }
+
+func (s *Store) Remove(id string) error {
+	s.writes.Lock()
+	defer s.writes.Unlock()
+	s.guilds.Delete(id)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	result, err := s.collection.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$unset": bson.M{"picsiv": ""}})
+	if err != nil || result.ModifiedCount == 0 {
+		return err
+	}
+
+	// Check at deletion time so a concurrent write by another bot is preserved.
+	_, err = s.collection.DeleteOne(ctx, bson.M{
+		"_id":   id,
+		"$expr": bson.M{"$eq": bson.A{bson.M{"$size": bson.M{"$objectToArray": "$$ROOT"}}, 1}},
+	})
+	return err
+}
