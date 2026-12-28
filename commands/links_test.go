@@ -53,13 +53,21 @@ func TestPublicSettingsPanel(t *testing.T) {
 		if allowed {
 			perms = discord.PermissionManageMessages
 		}
-		msg := settingsPanel(settings.Platforms{Pixiv: true, Gallery: true, HideOriginal: allowed}, &perms)
+		msg := settingsPanel(settings.Platforms{Pixiv: true, Gallery: allowed, HideOriginal: allowed}, &perms)
 		if msg.Flags != discord.MessageFlagIsComponentsV2 || len(msg.Components) != 1 {
 			t.Fatal("expected public settings card")
 		}
 		card := msg.Components[0].(discord.ContainerComponent)
 		for i, want := range map[int]string{2: "pixiv/off", 3: "twitter/on", 5: "gallery/off", 6: "original/on"} {
 			section := card.Components[i].(discord.SectionComponent)
+			if i == 5 {
+				if !allowed {
+					want = "gallery/on"
+				}
+				if section.Accessory.(discord.ButtonComponent).Style != discord.ButtonStyleSecondary {
+					t.Fatal("gallery button should be gray")
+				}
+			}
 			if i == 6 {
 				if allowed {
 					want = "original/off"

@@ -24,9 +24,12 @@ func settingsPanel(p settings.Platforms, permissions *discord.Permissions) disco
 		if on {
 			button = discord.NewSuccessButton(yes, id+"/off")
 		}
+		if key == "gallery" {
+			button.Style = discord.ButtonStyleSecondary
+		}
 		return discord.NewSection(discord.NewTextDisplay(text)).WithAccessory(button)
 	}
-	original := "**Hide original preview**"
+	original := "**Hide original embed**"
 	if permissions == nil || !permissions.Has(discord.PermissionManageMessages) {
 		original += "\n-# Unavailable here · Picsiv needs Manage Messages."
 	} else {
