@@ -77,7 +77,7 @@ func (b *Bot) Setup(opts ...bot.ConfigOpt) (*bot.Client, error) {
 func (b *Bot) ReadyEvent(_ *events.Ready) {
 	err := b.Client.SetPresence(
 		context.TODO(),
-		gateway.WithWatchingActivity("for pixiv links"),
+		gateway.WithWatchingActivity("for links"),
 		gateway.WithOnlineStatus(discord.OnlineStatusOnline),
 	)
 	if err != nil {
