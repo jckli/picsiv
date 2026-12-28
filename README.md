@@ -16,11 +16,11 @@ theres also features that use reddit's api, and a bunch of my other cloudflare w
 
 ## automatic previews
 
-Server managers can run `/settings` to toggle automatic replies. Pixiv starts on. Twitter/X, Instagram and TikTok start off. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
+Server managers can run `/settings` to toggle automatic replies. Pixiv starts on. Twitter/X starts off. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
 
 Twitter/X sends the numeric post ID to [FxTwitter](https://github.com/FxEmbed/FxEmbed/wiki/Status-Fetch-API). Picsiv caches up to 256 public posts for two minutes and checks the sensitive flag per channel. Discord fetches media directly from Twitter. Video links too long for one message use fixupx.com.
 
-Instagram and TikTok use kkinstagram.com and kktiktok.com without query strings or fragments. Those providers control playback and filtering. Pixiv keeps its own channel checks and direct GIF uploads.
+Pixiv keeps its own channel checks and direct GIF uploads.
 
 When Discord reports that Picsiv left a server, Picsiv clears its cached settings and removes the `picsiv` field. It deletes the document only if just `_id` remains. Temporary Discord outages do not trigger cleanup.
 

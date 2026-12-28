@@ -11,13 +11,10 @@ import (
 )
 
 type Platforms struct {
-	Pixiv     bool `bson:"pixiv"`
-	Twitter   bool `bson:"twitter"`
-	Instagram bool `bson:"instagram"`
-	TikTok    bool `bson:"tiktok"`
+	Pixiv   bool `bson:"pixiv"`
+	Twitter bool `bson:"twitter"`
 }
 
-// Picsiv runs one replica. Load preferences once so messages never wait on MongoDB.
 type Store struct {
 	collection *mongo.Collection
 	guilds     sync.Map
@@ -95,7 +92,6 @@ func (s *Store) Remove(id string) error {
 		return err
 	}
 
-	// Check at deletion time so a concurrent write by another bot is preserved.
 	_, err = s.collection.DeleteOne(ctx, bson.M{
 		"_id":   id,
 		"$expr": bson.M{"$eq": bson.A{bson.M{"$size": bson.M{"$objectToArray": "$$ROOT"}}, 1}},

@@ -57,7 +57,6 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool) discor
 			if embeds[0].Image == nil {
 				embeds[0] = embeds[0].WithImage(m.URL)
 			} else {
-				// Discord groups images that share the same embed URL.
 				embeds = append(embeds, discord.NewEmbed().WithURL(original).WithImage(m.URL))
 			}
 		case "video", "gif":

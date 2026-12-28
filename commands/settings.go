@@ -29,8 +29,6 @@ func settingsRow(p settings.Platforms) discord.ActionRowComponent {
 	return discord.NewActionRow(
 		button("Pixiv", "pixiv", p.Pixiv),
 		button("Twitter / X", "twitter", p.Twitter),
-		button("Instagram", "instagram", p.Instagram),
-		button("TikTok", "tiktok", p.TikTok),
 	)
 }
 
@@ -47,8 +45,7 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 			return e.CreateMessage(privateMessage("Server settings are unavailable. Only Pixiv previews are enabled."))
 		}
 		const text = "**Automatic link previews**\n" +
-			"Enabled social links use third-party services (api.fxtwitter.com, fixupx.com, kkinstagram.com and kktiktok.com). " +
-			"They receive the post ID or path without tracking parameters. Wrap a link in < > to skip its preview."
+			"Twitter/X previews send only the post ID to FxTwitter (api.fxtwitter.com or fixupx.com). Wrap a link in < > to skip its preview."
 		row := settingsRow(b.Settings.Get(e.GuildID().String()))
 		return e.CreateMessage(privateMessage(text).WithComponents(row))
 	})
@@ -66,10 +63,6 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 				p.Pixiv = on
 			case "twitter":
 				p.Twitter = on
-			case "instagram":
-				p.Instagram = on
-			case "tiktok":
-				p.TikTok = on
 			}
 		})
 		if err != nil {

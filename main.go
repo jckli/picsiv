@@ -26,6 +26,7 @@ func main() {
 			picsiv.Logger.Error("Could not load server settings from MongoDB. Using defaults.")
 		} else {
 			picsiv.Settings = store
+			picsiv.Logger.Info("Server settings loaded")
 			defer store.Close()
 		}
 	}
