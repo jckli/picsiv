@@ -65,7 +65,7 @@ func appendTweet(msg discord.MessageCreate, t *utils.Tweet, page, limit int, pat
 		AddField("❤️", compactCount(t.Likes), true).
 		AddField("🔁", compactCount(t.Retweets), true).
 		AddField("💬", compactCount(t.Replies), true).
-		WithFooterIcon("https://abs.twimg.com/icons/apple-touch-icon-192x192.png").
+		WithFooterIcon("https://abs.twimg.com/responsive-web/client-web/icon-ios.77d25eba.png").
 		WithFooterText("X/Twitter")
 	if t.Views != nil {
 		embed = embed.AddField("👀", compactCount(*t.Views), true)
