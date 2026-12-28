@@ -29,7 +29,7 @@ type Bot struct {
 	Client  *bot.Client
 	Logger  *slog.Logger
 	Version string
-	Cache   *lru.LRU[string, *utils.PixivPost]
+	Cache   utils.LoadCache[*utils.PixivPost]
 	Config  Config
 }
 
@@ -43,7 +43,7 @@ func New(version string) *Bot {
 		Client:  nil,
 		Logger:  logger,
 		Version: version,
-		Cache:   lru.NewLRU[string, *utils.PixivPost](300, nil, 30*time.Minute),
+		Cache:   utils.LoadCache[*utils.PixivPost]{LRU: lru.NewLRU[string, *utils.PixivPost](300, nil, 30*time.Minute)},
 		Config: Config{
 			Token:       os.Getenv("TOKEN"),
 			DevMode:     os.Getenv("DEV_MODE") == "true",

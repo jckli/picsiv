@@ -20,22 +20,26 @@ func indexPalette(palette color.Palette) *paletteIndex {
 		r, g, b, _ := c.RGBA()
 		index.colors[i] = rgb{int32(r), int32(g), int32(b)}
 	}
-	var lower [256]uint32
+	var distances [256]uint32
 	for cell := range index.cells {
 		center := rgb{int32(cell>>8)*4096 + 2048, int32(cell>>4&15)*4096 + 2048, int32(cell&15)*4096 + 2048}
-		limit := ^uint32(0)
+		best := ^uint32(0)
+		var closest rgb
 		for i, c := range index.colors {
-			var near, far uint32
-			for axis, v := range c {
-				d := max(v-center[axis], center[axis]-v)
-				near += square(max(0, d-2048))
-				far += square(min(65535, d+2048))
+			d := distance(center, c)
+			distances[i] = d
+			if d < best {
+				best, closest = d, c
 			}
-			lower[i] = near
-			limit = min(limit, far)
 		}
-		for i, distance := range lower[:len(palette)] {
-			if distance <= limit {
+		// Within half a cell the squared-distance gap can shrink by at most
+		// 2*2048/4 per unit of color separation, plus rounding on three axes.
+		for i, c := range index.colors {
+			var separation int32
+			for k, v := range c {
+				separation += max(v-closest[k], closest[k]-v)
+			}
+			if distances[i]-best <= uint32(separation)*1024+3 {
 				index.cells[cell] = append(index.cells[cell], byte(i))
 			}
 		}
@@ -47,13 +51,16 @@ func square(d int32) uint32 {
 	return uint32(d*d) >> 2
 }
 
+func distance(p, c rgb) uint32 {
+	return square(p[0]-c[0]) + square(p[1]-c[1]) + square(p[2]-c[2])
+}
+
 func (index *paletteIndex) nearest(p rgb) byte {
 	cell := p[0]>>12<<8 | p[1]>>12<<4 | p[2]>>12
 	best := ^uint32(0)
 	var chosen byte
 	for _, i := range index.cells[cell] {
-		c := index.colors[i]
-		d := square(p[0]-c[0]) + square(p[1]-c[1]) + square(p[2]-c[2])
+		d := distance(p, index.colors[i])
 		if d < best {
 			best, chosen = d, i
 		}

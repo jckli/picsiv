@@ -19,26 +19,14 @@ import (
 )
 
 var (
-	gifs = expirable.NewLRU[string, []byte](4, nil, 5*time.Minute)
+	gifs = LoadCache[[]byte]{LRU: expirable.NewLRU[string, []byte](4, nil, 5*time.Minute)}
 	// Bound the memory used by decoded frames across simultaneous Discord requests.
 	conversion sync.Mutex
 	downloads  = make(chan struct{}, 2)
-	pending    sync.Map
 )
 
 func UgoiraGIF(id string) (*bytes.Reader, error) {
-	if data, ok := gifs.Get(id); ok {
-		return bytes.NewReader(data), nil
-	}
-	// Share a single download and conversion, with independent readers for Discord.
-	job, _ := pending.LoadOrStore(id, sync.OnceValues(func() ([]byte, error) {
-		defer pending.Delete(id)
-		if data, ok := gifs.Get(id); ok {
-			return data, nil
-		}
-		return loadGIF(id)
-	}))
-	data, err := job.(func() ([]byte, error))()
+	data, err := gifs.Load(id, loadGIF)
 	if err != nil {
 		return nil, err
 	}

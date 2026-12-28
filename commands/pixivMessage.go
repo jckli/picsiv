@@ -60,30 +60,29 @@ func pixivComponents(
 }
 
 func loadPixivPost(id string, b *dbot.Bot) (*utils.PixivPost, error) {
-	if post, ok := b.Cache.Get(id); ok {
+	return b.Cache.Load(id, func(id string) (*utils.PixivPost, error) {
+		art, err := utils.RequestHibiApiIllust(id)
+		if err != nil {
+			return nil, fmt.Errorf("could not fetch Pixiv ID %s: %w", id, err)
+		}
+		parsed, ok := utils.ParseHibiApiIllust(art)
+		if !ok {
+			return nil, fmt.Errorf("could not parse Pixiv ID %s", id)
+		}
+		post := &utils.PixivPost{
+			ParsedHibiApiIllust: parsed,
+			Title:               art.Title,
+			Author:              art.User.Name,
+			Account:             art.User.Account,
+			AuthorID:            art.User.ID,
+			Avatar:              utils.ConvertPixivImage(art.User.ProfileImageUrls.Medium),
+			Views:               art.TotalView,
+			Bookmarks:           art.TotalBookmarks,
+			Tags:                utils.FormatTags(art.Tags),
+		}
+		b.Cache.Add(id, post)
 		return post, nil
-	}
-	art, err := utils.RequestHibiApiIllust(id)
-	if err != nil {
-		return nil, fmt.Errorf("could not fetch Pixiv ID %s: %w", id, err)
-	}
-	parsed, ok := utils.ParseHibiApiIllust(art)
-	if !ok {
-		return nil, fmt.Errorf("could not parse Pixiv ID %s", id)
-	}
-	post := &utils.PixivPost{
-		ParsedHibiApiIllust: parsed,
-		Title:               art.Title,
-		Author:              art.User.Name,
-		Account:             art.User.Account,
-		AuthorID:            art.User.ID,
-		Avatar:              utils.ConvertPixivImage(art.User.ProfileImageUrls.Medium),
-		Views:               art.TotalView,
-		Bookmarks:           art.TotalBookmarks,
-		Tags:                utils.FormatTags(art.Tags),
-	}
-	b.Cache.Add(id, post)
-	return post, nil
+	})
 }
 
 func artworkEmbed(id string, post *utils.PixivPost) discord.Embed {
