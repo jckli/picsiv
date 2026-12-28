@@ -8,6 +8,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"io"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -52,23 +53,25 @@ func loadGIF(id string) ([]byte, error) {
 		return nil, err
 	}
 	path, ok := strings.CutPrefix(meta.ZipUrls.Medium, "https://i.pximg.net/")
-	if !ok || path == "" {
+	if !ok || !strings.HasPrefix(path, "img-zip-ugoira/") || strings.Contains(path, "..") {
 		return nil, fmt.Errorf("invalid Ugoira archive URL")
 	}
-	data, err := getRequest("https://pximg.jackli.dev/" + path)
+	base := strings.TrimRight(os.Getenv("PIXIV_API_URL"), "/")
+	out, err := downloadUgoira(meta, base+"/v1/pixiv/illust/proxy/"+path)
 	if err != nil {
-		return nil, err
+		out, err = downloadUgoira(meta, "https://pximg.jackli.dev/"+path)
+		if err != nil {
+			return nil, err
+		}
 	}
-	conversion.Lock()
-	defer conversion.Unlock()
-	out, err := encodeUgoira(meta, data)
-	if err != nil {
-		return nil, err
+	gifData := out.Bytes()
+	if len(gifData) <= 4<<20 {
+		if cap(gifData) > 4<<20 {
+			gifData = bytes.Clone(gifData)
+		}
+		gifs.Add(id, gifData)
 	}
-	if out.Cap() <= 4<<20 {
-		gifs.Add(id, out.Bytes())
-	}
-	return out.Bytes(), nil
+	return gifData, nil
 }
 
 func encodeUgoira(meta *HibiApiUgoiraResponse, data []byte) (*bytes.Buffer, error) {
@@ -84,7 +87,6 @@ func encodeUgoira(meta *HibiApiUgoiraResponse, data []byte) (*bytes.Buffer, erro
 	for _, file := range archive.File {
 		files[file.Name] = file
 	}
-	animation := gif.GIF{Image: make([]*image.Paletted, n), Delay: make([]int, n)}
 	ordered := make([]*zip.File, n)
 	for i, frame := range meta.Frames {
 		file := files[frame.File]
@@ -93,15 +95,27 @@ func encodeUgoira(meta *HibiApiUgoiraResponse, data []byte) (*bytes.Buffer, erro
 		}
 		delete(files, frame.File)
 		ordered[i] = file
-		animation.Delay[i] = frame.Delay / 10
 	}
-	first, err := decodeFrame(ordered[0], image.Rectangle{})
+	return renderGIF(meta, func(i int, bounds image.Rectangle) (image.Image, error) {
+		return decodeFrame(ordered[i], bounds)
+	})
+}
+
+func renderGIF(meta *HibiApiUgoiraResponse, decode func(int, image.Rectangle) (image.Image, error)) (*bytes.Buffer, error) {
+	n := len(meta.Frames)
+	first, err := decode(0, image.Rectangle{})
 	if err != nil {
 		return nil, err
 	}
+	conversion.Lock()
+	defer conversion.Unlock()
 	bounds := first.Bounds()
 	if int64(bounds.Dx())*int64(bounds.Dy())*int64(n) > 64<<20 {
 		return nil, fmt.Errorf("Ugoira exceeds the pixel budget")
+	}
+	animation := gif.GIF{Image: make([]*image.Paletted, n), Delay: make([]int, n)}
+	for i, frame := range meta.Frames {
+		animation.Delay[i] = frame.Delay / 10
 	}
 	palette := image.NewPaletted(bounds, nil)
 	quantizer := gogif.MedianCutQuantizer{NumColor: 256}
@@ -122,7 +136,7 @@ func encodeUgoira(meta *HibiApiUgoiraResponse, data []byte) (*bytes.Buffer, erro
 					index.dither(palette, first)
 					continue
 				}
-				frame, err := decodeFrame(ordered[i], bounds)
+				frame, err := decode(i, bounds)
 				if err != nil {
 					once.Do(func() { failure = err })
 					return
@@ -138,7 +152,7 @@ func encodeUgoira(meta *HibiApiUgoiraResponse, data []byte) (*bytes.Buffer, erro
 		return nil, failure
 	}
 	out := new(bytes.Buffer)
-	out.Grow(len(data))
+	out.Grow(min(bounds.Dx()*bounds.Dy()*n/3, 4<<20))
 	if err := gif.EncodeAll(out, &animation); err != nil {
 		return nil, err
 	}
@@ -162,6 +176,10 @@ func decodeFrame(file *zip.File, bounds image.Rectangle) (image.Image, error) {
 	if _, err := reader.Read(make([]byte, 1)); err != io.EOF {
 		return nil, fmt.Errorf("invalid Ugoira frame data")
 	}
+	return decodeJPEG(data, bounds)
+}
+
+func decodeJPEG(data []byte, bounds image.Rectangle) (image.Image, error) {
 	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err

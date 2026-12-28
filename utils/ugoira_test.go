@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/color/palette"
@@ -11,6 +12,9 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 )
 
@@ -53,8 +57,36 @@ func TestUgoiraFrameOrderAndTiming(t *testing.T) {
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
+	const metadata = `{"zip_urls":{"medium":"https://i.pximg.net/img-zip-ugoira/sample.zip"},"frames":[{"file":"first.jpg","delay":20},{"file":"second.jpg","delay":60}]}`
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch r.URL.Path {
+		case "/v1/pixiv/ugoira_metadata/42":
+			io.WriteString(w, metadata)
+		case "/v1/pixiv/illust/proxy/img-zip-ugoira/sample.zip":
+			w.Write(data.Bytes())
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("PIXIV_API_URL", server.URL)
+	defer gifs.Remove("42")
+	for range 2 {
+		reader, err := UgoiraGIF("42")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gif.DecodeAll(reader); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("expected one metadata request and one download, got %d", requests.Load())
+	}
 	var meta HibiApiUgoiraResponse
-	if err := json.Unmarshal([]byte(`{"frames":[{"file":"first.jpg","delay":20},{"file":"second.jpg","delay":60}]}`), &meta); err != nil {
+	if err := json.Unmarshal([]byte(metadata), &meta); err != nil {
 		t.Fatal(err)
 	}
 	out, err := encodeUgoira(&meta, data.Bytes())
@@ -97,5 +129,40 @@ func TestConcurrentGIFReaders(t *testing.T) {
 				t.Fatal("incorrect cached GIF")
 			}
 		})
+	}
+}
+
+func TestStreamStoredJPEG(t *testing.T) {
+	var jpegData, archive bytes.Buffer
+	if err := jpeg.Encode(&jpegData, image.NewGray(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(&archive)
+	size := uint32(jpegData.Len())
+	w, err := z.CreateRaw(&zip.FileHeader{Name: "frame.jpg", Method: zip.Store, CompressedSize64: uint64(size), UncompressedSize64: uint64(size), CRC32: crc32.ChecksumIEEE(jpegData.Bytes())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.Write(jpegData.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err = z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var meta HibiApiUgoiraResponse
+	if err = json.Unmarshal([]byte(`{"frames":[{"file":"frame.jpg","delay":40}]}`), &meta); err != nil {
+		t.Fatal(err)
+	}
+	data := archive.Bytes()
+	got, err := streamUgoira(&meta, bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := encodeUgoira(&meta, data)
+	if err != nil || !bytes.Equal(got.Bytes(), want.Bytes()) {
+		t.Fatal("GIF changed")
+	}
+	if _, err := streamUgoira(&meta, bytes.NewReader(data[:len(data)-20])); err == nil {
+		t.Fatal("accepted truncated archive")
 	}
 }

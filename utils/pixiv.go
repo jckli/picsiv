@@ -209,9 +209,18 @@ type HibiApiUserResponse struct {
 	} `json:"profile"`
 }
 
+var profiles = expirable.NewLRU[string, *HibiApiUserResponse](24, nil, 30*time.Second)
+
 func RequestHibiApiUser(id string) (*HibiApiUserResponse, error) {
 	url := os.Getenv("PIXIV_API_URL") + "/v1/pixiv/user/" + id + "/details"
-	return getJSON[*HibiApiUserResponse](url)
+	if user, ok := profiles.Get(url); ok {
+		return user, nil
+	}
+	user, err := getJSON[*HibiApiUserResponse](url)
+	if err == nil {
+		profiles.Add(url, user)
+	}
+	return user, err
 }
 
 // Navigation buttons reuse the same page. Callers must leave cached slices intact.

@@ -4,37 +4,34 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"time"
-
-	"github.com/valyala/fasthttp"
 )
 
-var client = &fasthttp.Client{
-	ReadTimeout:         30 * time.Second,
-	WriteTimeout:        10 * time.Second,
-	MaxResponseBodySize: 32 << 20,
+var client = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func getRequest(url string) ([]byte, error) {
-	req := fasthttp.AcquireRequest()
-	defer fasthttp.ReleaseRequest(req)
-	req.SetRequestURI(url)
-	resp := fasthttp.AcquireResponse()
-	defer fasthttp.ReleaseResponse(resp)
-	if err := client.Do(req, resp); err != nil {
-		return nil, err
-	}
-	if resp.StatusCode() != fasthttp.StatusOK {
-		return nil, fmt.Errorf("upstream HTTP %d", resp.StatusCode())
-	}
-	return resp.SwapBody(nil), nil
-}
+const maxResponseSize = 32 << 20
 
 func getJSON[T any](url string) (T, error) {
 	var result T
-	data, err := getRequest(url)
+	resp, err := client.Get(url)
 	if err != nil {
 		return result, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return result, fmt.Errorf("upstream HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
+	if err != nil {
+		return result, err
+	}
+	if len(data) > maxResponseSize {
+		return result, fmt.Errorf("upstream response too large")
 	}
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return result, fmt.Errorf("empty upstream response")
