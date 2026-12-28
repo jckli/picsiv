@@ -57,9 +57,9 @@ func pixivStats(views, bookmarks int) string {
 }
 
 func artworkEmbed(id string, post *utils.PixivPost) discord.Embed {
-	footer := post.Tags
-	if footer == "" {
-		footer = "Pixiv"
+	footer := "Pixiv"
+	if post.Tags != "" {
+		footer += " · " + post.Tags
 	}
 	return discord.NewEmbed().
 		WithAuthorName(fmt.Sprintf("%s (@%s)", post.Author, post.Account)).
@@ -69,6 +69,7 @@ func artworkEmbed(id string, post *utils.PixivPost) discord.Embed {
 		WithURL("https://www.pixiv.net/artworks/" + id).
 		WithDescription(withStats(post.Caption, pixivStats(post.Views, post.Bookmarks))).
 		WithColor(0x0096fa).
+		WithFooterIcon("https://s.pximg.net/common/images/apple-touch-icon.png?20250206").
 		WithFooterText(footer)
 }
 

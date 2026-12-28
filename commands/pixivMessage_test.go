@@ -104,3 +104,12 @@ func TestPixivStats(t *testing.T) {
 		t.Fatal(e.Description)
 	}
 }
+
+func TestPixivFooter(t *testing.T) {
+	for tags, want := range map[string]string{"": "Pixiv", "#art #sky": "Pixiv · #art #sky"} {
+		footer := artworkEmbed("42", &utils.PixivPost{ParsedHibiApiIllust: &utils.ParsedHibiApiIllust{}, Tags: tags}).Footer
+		if footer == nil || footer.IconURL == "" || footer.Text != want {
+			t.Fatalf("unexpected footer: %+v", footer)
+		}
+	}
+}
