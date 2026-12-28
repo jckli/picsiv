@@ -44,10 +44,11 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 		if b.Settings == nil {
 			return e.CreateMessage(privateMessage("Server settings are unavailable. Only Pixiv previews are enabled."))
 		}
-		const text = "**Automatic link previews**\n" +
-			"Twitter/X previews send only the post ID to FxTwitter (api.fxtwitter.com or fixupx.com). Wrap a link in < > to skip its preview."
+		embed := discord.NewEmbed().WithTitle("Automatic link previews").
+			WithDescription("Choose which services automatically preview links in this server.").
+			WithColor(0x0096fa)
 		row := settingsRow(b.Settings.Get(e.GuildID().String()))
-		return e.CreateMessage(privateMessage(text).WithComponents(row))
+		return e.CreateMessage(discord.NewMessageCreate().WithEphemeral(true).WithEmbeds(embed).WithComponents(row))
 	})
 	h.Component("/settings/{platform}/{state}", func(e *handler.ComponentEvent) error {
 		if e.GuildID() == nil || !canManage(e.Member()) {

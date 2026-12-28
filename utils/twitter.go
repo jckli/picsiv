@@ -41,7 +41,7 @@ func LookupTweet(id string) (*Tweet, error) {
 			return nil, err
 		}
 		t := response.Tweet
-		if t == nil || t.ID != id || t.Author.Protected || t.Author.Handle == "" || len(t.Media.All) > 4 {
+		if t == nil || t.ID != id || t.Author.Protected || t.Author.Handle == "" {
 			return nil, fmt.Errorf("invalid or unavailable post")
 		}
 		tweets.Add(id, t)

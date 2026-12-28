@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/jckli/picsiv/dbot"
 	"github.com/jckli/picsiv/utils"
 )
 
@@ -23,7 +25,7 @@ func compactCount(n int64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + []string{"", "K", "M", "B"}[unit]
 }
 
-func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool) discord.MessageCreate {
+func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page int) discord.MessageCreate {
 	if t.Sensitive && !nsfw {
 		return msg.WithContent("This post is marked sensitive. Open it in an age-restricted channel.")
 	}
@@ -48,7 +50,12 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool) discor
 	}
 	embeds := []discord.Embed{embed}
 	var videos []string
-	for _, m := range t.Media.All {
+	media := t.Media.All
+	if len(media) > 4 {
+		msg = msg.WithComponents(pageButtons("/twitter/"+t.ID+"/page/", page, (len(media)+3)/4)...)
+		media = media[(page-1)*4 : min(page*4, len(media))]
+	}
+	for _, m := range media {
 		switch m.Type {
 		case "photo":
 			if !strings.HasPrefix(m.URL, "https://pbs.twimg.com/") {
@@ -73,4 +80,28 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool) discor
 		msg = msg.WithContent(links)
 	}
 	return msg.WithEmbeds(embeds...)
+}
+
+func twitterPage(e *handler.ComponentEvent, b *dbot.Bot) error {
+	if e.GuildID() == nil || !b.Settings.Get(e.GuildID().String()).Twitter {
+		return e.CreateMessage(privateMessage("Twitter previews are disabled."))
+	}
+	channel, ok := e.Channel().MessageChannel.(discord.GuildMessageChannel)
+	if !ok {
+		return e.CreateMessage(privateMessage("Channel unavailable."))
+	}
+	if err := e.DeferUpdateMessage(); err != nil {
+		return err
+	}
+	t, err := utils.LookupTweet(e.Vars["id"])
+	if err != nil {
+		return err
+	}
+	page, err := strconv.Atoi(e.Vars["page"])
+	if err != nil || page < 1 || page > (len(t.Media.All)+3)/4 {
+		return fmt.Errorf("invalid Twitter page")
+	}
+	msg := twitterPreview(discord.NewMessageCreate(), t, channelNSFW(channel, e.Client()), page)
+	_, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(msg.Content).WithEmbeds(msg.Embeds...).WithComponents(msg.Components...).WithAllowedMentions(&discord.AllowedMentions{}))
+	return err
 }

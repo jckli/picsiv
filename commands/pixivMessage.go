@@ -26,21 +26,19 @@ var (
 	memberPattern   = regexp.MustCompile(`member\.php\?id=(\d+)`)
 )
 
-func pixivComponents(
-	id, prevPage, nextPage, curPage, maxPage string,
-) []discord.LayoutComponent {
-	if maxPage == "1" || maxPage == "" {
+func pageButtons(prefix string, page, total int) []discord.LayoutComponent {
+	if total <= 1 {
 		return nil
 	}
 	row := discord.NewActionRow().AddComponents(
-		discord.NewDangerButton("", "/pixiv/"+id+"/page/"+prevPage).
+		discord.NewDangerButton("", prefix+strconv.Itoa(page-1)).
 			WithEmoji(discord.ComponentEmoji{Name: "◀"}).
-			WithDisabled(prevPage == "-1"),
-		discord.NewSecondaryButton(fmt.Sprintf("%s/%s", curPage, maxPage), "page-counter").
+			WithDisabled(page == 1),
+		discord.NewSecondaryButton(fmt.Sprintf("%d/%d", page, total), "page-counter").
 			WithDisabled(true),
-		discord.NewSuccessButton("", "/pixiv/"+id+"/page/"+nextPage).
+		discord.NewSuccessButton("", prefix+strconv.Itoa(page+1)).
 			WithEmoji(discord.ComponentEmoji{Name: "▶"}).
-			WithDisabled(nextPage == "-1"),
+			WithDisabled(page == total),
 	)
 	return []discord.LayoutComponent{row}
 }
@@ -106,20 +104,7 @@ func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 		return fmt.Errorf("invalid Pixiv page %q", page)
 	}
 	embed := artworkEmbed(id, c).WithImage(c.Urls[pageInt-1])
-	maxPage := len(c.Urls)
-	prevPage := strconv.Itoa(pageInt - 1)
-	nextPage := strconv.Itoa(pageInt + 1)
-	maxPageStr := strconv.Itoa(maxPage)
-
-	if pageInt == 1 {
-		prevPage = "-1"
-	}
-	if pageInt == maxPage {
-		nextPage = "-1"
-	}
-
-	components := pixivComponents(id, prevPage, nextPage, page, maxPageStr)
-
+	components := pageButtons("/pixiv/"+id+"/page/", pageInt, len(c.Urls))
 	return e.UpdateMessage(pixivUpdate(embed, components))
 }
 
@@ -164,11 +149,7 @@ func BuildPixivPost(id string, isNSFWChannel bool, b *dbot.Bot) (discord.Embed, 
 	}
 
 	embed = embed.WithImage(illust.Urls[0])
-	var components []discord.LayoutComponent
-	if len(illust.Urls) > 1 {
-		components = pixivComponents(id, "-1", "2", "1", strconv.Itoa(len(illust.Urls)))
-	}
-
+	components := pageButtons("/pixiv/"+id+"/page/", 1, len(illust.Urls))
 	return embed, nil, components, nil
 }
 

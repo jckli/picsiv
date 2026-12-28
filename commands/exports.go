@@ -19,6 +19,7 @@ var CommandList = []discord.ApplicationCommandCreate{
 func CommandHandlers(b *dbot.Bot) *handler.Mux {
 	h := handler.New()
 	registerSettings(h, b)
+	h.Component("/twitter/{id}/page/{page}", func(e *handler.ComponentEvent) error { return twitterPage(e, b) })
 
 	h.Command("/help", func(e *handler.CommandEvent) error {
 		return HelpHandler(e, b)
