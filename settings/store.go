@@ -13,7 +13,10 @@ import (
 type Platforms struct {
 	Pixiv   bool `bson:"pixiv"`
 	Twitter bool `bson:"twitter"`
+	Gallery bool `bson:"gallery"`
 }
+
+func defaults() Platforms { return Platforms{Pixiv: true, Gallery: true} }
 
 type Store struct {
 	collection *mongo.Collection
@@ -47,7 +50,7 @@ func (s *Store) load(ctx context.Context) error {
 			ID     string    `bson:"_id"`
 			Picsiv Platforms `bson:"picsiv"`
 		}
-		doc.Picsiv.Pixiv = true
+		doc.Picsiv = defaults()
 		if err := cursor.Decode(&doc); err != nil {
 			return err
 		}
@@ -64,7 +67,7 @@ func (s *Store) Get(id string) Platforms {
 			return v.(Platforms)
 		}
 	}
-	return Platforms{Pixiv: true}
+	return defaults()
 }
 
 func (s *Store) Save(id string, change func(*Platforms)) (Platforms, error) {

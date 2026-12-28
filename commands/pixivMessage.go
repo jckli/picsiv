@@ -26,23 +26,6 @@ var (
 	memberPattern   = regexp.MustCompile(`member\.php\?id=(\d+)`)
 )
 
-func pageButtons(pattern, label string, page, total int) []discord.LayoutComponent {
-	if total <= 1 {
-		return nil
-	}
-	row := discord.NewActionRow().AddComponents(
-		discord.NewDangerButton("", fmt.Sprintf(pattern, page-1)).
-			WithEmoji(discord.ComponentEmoji{Name: "◀"}).
-			WithDisabled(page == 1),
-		discord.NewSecondaryButton(fmt.Sprintf("%s%d/%d", label, page, total), "counter-"+label).
-			WithDisabled(true),
-		discord.NewSuccessButton("", fmt.Sprintf(pattern, page+1)).
-			WithEmoji(discord.ComponentEmoji{Name: "▶"}).
-			WithDisabled(page == total),
-	)
-	return []discord.LayoutComponent{row}
-}
-
 func loadPixivPost(id string, b *dbot.Bot) (*utils.PixivPost, error) {
 	return b.Cache.Load(id, func(id string) (*utils.PixivPost, error) {
 		art, err := utils.RequestHibiApiIllust(id)
@@ -95,7 +78,7 @@ func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 	}
 	if c.Nsfw {
 		channel, ok := e.Channel().MessageChannel.(discord.GuildMessageChannel)
-		if !ok || !channel.NSFW() {
+		if !ok || !channelNSFW(channel, e.Client()) {
 			return fmt.Errorf("NSFW artwork requires an NSFW channel")
 		}
 	}
@@ -103,9 +86,11 @@ func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
 	if err != nil || pageInt < 1 || pageInt > len(c.Urls) {
 		return fmt.Errorf("invalid Pixiv page %q", page)
 	}
-	embed := artworkEmbed(id, c).WithImage(c.Urls[pageInt-1])
-	components := pageButtons("/pixiv/"+id+"/page/%d", "", pageInt, len(c.Urls))
-	return e.UpdateMessage(pixivUpdate(embed, components))
+	return e.UpdateMessage(galleryUpdate(pixivGallery(id, c, pageInt, galleryEnabled(b, e.GuildID()))))
+}
+
+func pixivGallery(id string, post *utils.PixivPost, page int, grid bool) discord.MessageCreate {
+	return gallery(artworkEmbed(id, post), post.Urls, grid, page, "/pixiv/"+id+"/page/%d", "", func(url string) string { return url })
 }
 
 func ParseIllustID(input string) string {
@@ -125,32 +110,23 @@ func ParseIllustID(input string) string {
 	return ""
 }
 
-func BuildPixivPost(id string, isNSFWChannel bool, b *dbot.Bot) (discord.Embed, *discord.File, []discord.LayoutComponent, error) {
-	illust, err := loadPixivPost(id, b)
+func BuildPixivPost(id string, nsfw, grid bool, b *dbot.Bot) (discord.MessageCreate, error) {
+	msg := discord.NewMessageCreate()
+	post, err := loadPixivPost(id, b)
 	if err != nil {
-		return discord.Embed{}, nil, nil, err
+		return msg, err
 	}
-	if illust.Nsfw && !isNSFWChannel {
-		embed := discord.NewEmbed().
-			WithTitle("Error").
-			WithDescription("This image is NSFW. Please resend the link in a NSFW channel to view this image.").
-			WithColor(0xff524f)
-		return embed, nil, nil, nil
+	if post.Nsfw && !nsfw {
+		return msg.WithEmbeds(discord.NewEmbed().WithTitle("Error").WithDescription("This image is NSFW. Please resend the link in a NSFW channel to view this image.").WithColor(0xff524f)), nil
 	}
-
-	embed := artworkEmbed(id, illust)
-	if illust.Ugoira {
-		animation, err := utils.UgoiraGIF(id)
-		if err != nil {
-			return discord.Embed{}, nil, nil, fmt.Errorf("could not convert Ugoira %s: %w", id, err)
-		}
-		file := discord.NewFile("ugoira.gif", "", animation)
-		return embed.WithImage("attachment://ugoira.gif"), file, nil, nil
+	if !post.Ugoira {
+		return pixivGallery(id, post, 1, grid), nil
 	}
-
-	embed = embed.WithImage(illust.Urls[0])
-	components := pageButtons("/pixiv/"+id+"/page/%d", "", 1, len(illust.Urls))
-	return embed, nil, components, nil
+	animation, err := utils.UgoiraGIF(id)
+	if err != nil {
+		return msg, fmt.Errorf("could not convert Ugoira %s: %w", id, err)
+	}
+	return msg.WithEmbeds(artworkEmbed(id, post).WithImage("attachment://ugoira.gif")).WithFiles(discord.NewFile("ugoira.gif", "", animation)), nil
 }
 
 func sendErrorReply(b *dbot.Bot, message string) {
@@ -324,23 +300,11 @@ func PixivUserViewIllustButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) er
 		nsfw = channel.NSFW()
 	}
 
-	embed, file, components, buildErr := BuildPixivPost(illustID, nsfw, b)
-	if buildErr != nil {
-		return e.CreateMessage(discord.NewMessageCreate().
-			WithContent(buildErr.Error()).
-			WithEphemeral(true))
+	msg, err := BuildPixivPost(illustID, nsfw, galleryEnabled(b, e.GuildID()), b)
+	if err != nil {
+		return e.CreateMessage(privateMessage(err.Error()))
 	}
-
-	msgCreate := discord.NewMessageCreate().
-		WithEmbeds(embed)
-	if file != nil {
-		msgCreate = msgCreate.WithFiles(file)
-	}
-	if len(components) > 0 {
-		msgCreate = msgCreate.WithComponents(components...)
-	}
-
-	return e.CreateMessage(msgCreate)
+	return e.CreateMessage(msg)
 }
 
 func pixivRankingComponents(mode, date string, index int, totalIllusts int, currentIllustID int64, pageCount int) []discord.LayoutComponent {

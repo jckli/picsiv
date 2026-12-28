@@ -29,6 +29,7 @@ func settingsRow(p settings.Platforms) discord.ActionRowComponent {
 	return discord.NewActionRow(
 		button("Pixiv", "pixiv", p.Pixiv),
 		button("Twitter / X", "twitter", p.Twitter),
+		button("Gallery", "gallery", p.Gallery),
 	)
 }
 
@@ -45,7 +46,7 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 			return e.CreateMessage(privateMessage("Server settings are unavailable. Only Pixiv previews are enabled."))
 		}
 		embed := discord.NewEmbed().WithTitle("Automatic link previews").
-			WithDescription("Choose which services automatically preview links in this server.").
+			WithDescription("Choose which links to preview. Gallery shows up to four images per page. Turn it off for one at a time.").
 			WithColor(0x0096fa)
 		row := settingsRow(b.Settings.Get(e.GuildID().String()))
 		return e.CreateMessage(discord.NewMessageCreate().WithEphemeral(true).WithEmbeds(embed).WithComponents(row))
@@ -64,6 +65,8 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 				p.Pixiv = on
 			case "twitter":
 				p.Twitter = on
+			case "gallery":
+				p.Gallery = on
 			}
 		})
 		if err != nil {

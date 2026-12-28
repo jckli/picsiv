@@ -15,11 +15,11 @@ func TestTwitterPreview(t *testing.T) {
 		{Type: "video", URL: "https://video.twimg.com/a.mp4"},
 		{Type: "video", URL: "https://video.twimg.com.example.org/b.mp4"},
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), post, true, 1, 1, false)
+	msg := twitterPreview(post, true, true, 1, 1, false)
 	if len(msg.Embeds) != 2 || len(msg.Embeds[0].Fields) != 3 || msg.Embeds[0].Image.URL != post.Media.All[0].URL || msg.Embeds[0].URL != msg.Embeds[1].URL || msg.Content != post.Media.All[2].URL {
 		t.Fatal("unexpected gallery or video")
 	}
-	blocked := twitterPreview(discord.NewMessageCreate(), post, false, 1, 1, false)
+	blocked := twitterPreview(post, false, true, 1, 1, false)
 	if len(blocked.Embeds) != 0 || blocked.Content == msg.Content {
 		t.Fatal("sensitive post leaked across channels")
 	}
@@ -33,7 +33,7 @@ func TestTwitterGallery(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d"} {
 		post.Media.All = append(post.Media.All, utils.TweetMedia{Type: "photo", URL: "https://pbs.twimg.com/media/" + name + ".jpg?name=orig"})
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), post, false, 1, 1, false)
+	msg := twitterPreview(post, false, true, 1, 1, false)
 	if len(msg.Embeds) != 4 {
 		t.Fatal("missing photos")
 	}
@@ -71,7 +71,7 @@ func TestTwitterPages(t *testing.T) {
 func checkNinePhotos(t *testing.T, post *utils.Tweet) {
 	t.Helper()
 	for i, n := range []int{4, 4, 1} {
-		msg := twitterPreview(discord.NewMessageCreate(), post, false, i+1, 1, false)
+		msg := twitterPreview(post, false, true, i+1, 1, false)
 		if len(msg.Embeds) != n || len(msg.Components) != 1 {
 			t.Fatalf("page %d has %d images and %d rows", i+1, len(msg.Embeds), len(msg.Components))
 		}
@@ -103,7 +103,7 @@ func TestQuotePages(t *testing.T) {
 		{true, 2, 2, post.Quote, 4, "2:2", "q:2:3"},
 		{false, 2, 2, post, 4, "q:2:2", "3:2"},
 	} {
-		msg := twitterPreview(discord.NewMessageCreate(), post, false, tc.main, tc.quote, tc.quoted)
+		msg := twitterPreview(post, false, true, tc.main, tc.quote, tc.quoted)
 		if len(msg.Embeds) != min(4, 5-tc.index) || msg.Embeds[0].Image.URL != tc.source.Media.All[tc.index].URL || len(msg.Components) != 2 {
 			t.Fatal("incorrect gallery")
 		}
@@ -117,9 +117,24 @@ func TestQuotePages(t *testing.T) {
 	post.Quote.Sensitive = true
 	for _, nsfw := range []bool{false, true} {
 		post.Quote.Author.Protected = nsfw
-		msg := twitterPreview(discord.NewMessageCreate(), post, nsfw, 2, 1, true)
+		msg := twitterPreview(post, nsfw, true, 2, 1, true)
 		if len(msg.Components) != 1 || msg.Embeds[0].Image.URL != post.Media.All[4].URL {
 			t.Fatal("restricted quote visible")
+		}
+	}
+}
+
+func TestSingleMediaPages(t *testing.T) {
+	quote := &utils.Tweet{ID: "43"}
+	quote.Author.Handle = "artist"
+	quote.Media.All = []utils.TweetMedia{{Type: "photo", URL: "https://pbs.twimg.com/a.jpg"}, {Type: "video", URL: "https://video.twimg.com/b.mp4"}}
+	post := &utils.Tweet{ID: "42", Quote: quote}
+	post.Media.All = quote.Media.All
+	for _, quoted := range []bool{false, true} {
+		first := twitterPreview(post, false, false, 1, 1, quoted)
+		second := twitterPreview(post, false, false, 2, 2, quoted)
+		if len(first.Components) != 2 || first.Embeds[0].Image.URL != post.Media.All[0].URL || first.Content != "" || second.Embeds[0].Image != nil || second.Content != post.Media.All[1].URL {
+			t.Fatal("single mode mixed pages")
 		}
 	}
 }

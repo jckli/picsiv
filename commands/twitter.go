@@ -25,9 +25,9 @@ func compactCount(n int64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + []string{"", "K", "M", "B"}[unit]
 }
 
-func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page, quotePage int, quoted bool) discord.MessageCreate {
+func twitterPreview(t *utils.Tweet, nsfw, grid bool, page, quotePage int, quoted bool) discord.MessageCreate {
 	if t.Sensitive && !nsfw {
-		return msg.WithContent("This post is marked sensitive. Open it in an age-restricted channel.")
+		return discord.NewMessageCreate().WithContent("This post is marked sensitive. Open it in an age-restricted channel.")
 	}
 	q := t.Quote
 	prefix := "/twitter/" + t.ID + "/page/"
@@ -69,34 +69,22 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page, 
 	if strings.HasPrefix(t.Author.Avatar, "https://pbs.twimg.com/") {
 		embed = embed.WithAuthorIcon(t.Author.Avatar)
 	}
-	embeds := []discord.Embed{embed}
 	var videos []string
-	media := t.Media.All
-	if len(media) > 4 {
-		total := (len(media) + 3) / 4
-		page = min(total, max(1, page))
-		msg = msg.AddComponents(pageButtons(pattern, label, page, total)...)
-		media = media[(page-1)*4 : min(page*4, len(media))]
-	}
-	if toggle != nil {
-		msg = msg.AddComponents(toggle)
-	}
-	for _, m := range media {
+	msg := gallery(embed, t.Media.All, grid, page, pattern, label, func(m utils.TweetMedia) string {
 		switch m.Type {
 		case "photo":
-			if !strings.HasPrefix(m.URL, "https://pbs.twimg.com/") {
-				continue
-			}
-			if embeds[0].Image == nil {
-				embeds[0] = embeds[0].WithImage(m.URL)
-			} else {
-				embeds = append(embeds, discord.NewEmbed().WithURL(original).WithImage(m.URL))
+			if strings.HasPrefix(m.URL, "https://pbs.twimg.com/") {
+				return m.URL
 			}
 		case "video", "gif":
 			if strings.HasPrefix(m.URL, "https://video.twimg.com/") && !strings.ContainsAny(m.URL, " \r\n\t<>") {
 				videos = append(videos, m.URL)
 			}
 		}
+		return ""
+	})
+	if toggle != nil {
+		msg = msg.AddComponents(toggle)
 	}
 	if len(videos) > 0 {
 		links := strings.Join(videos, "\n")
@@ -105,11 +93,15 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page, 
 		}
 		msg = msg.WithContent(links)
 	}
-	return msg.AddEmbeds(embeds...)
+	return msg
 }
 
 func twitterPage(e *handler.ComponentEvent, b *dbot.Bot) error {
-	if e.GuildID() == nil || !b.Settings.Get(e.GuildID().String()).Twitter {
+	if e.GuildID() == nil {
+		return e.CreateMessage(privateMessage("Server only."))
+	}
+	p := b.Settings.Get(e.GuildID().String())
+	if !p.Twitter {
 		return e.CreateMessage(privateMessage("Twitter previews are disabled."))
 	}
 	channel, ok := e.Channel().MessageChannel.(discord.GuildMessageChannel)
@@ -133,7 +125,7 @@ func twitterPage(e *handler.ComponentEvent, b *dbot.Bot) error {
 	if err != nil || quoteErr != nil || page < 1 || quotePage < 1 {
 		return fmt.Errorf("invalid Twitter page")
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), t, channelNSFW(channel, e.Client()), page, quotePage, quoted)
-	_, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(msg.Content).WithEmbeds(msg.Embeds...).WithComponents(msg.Components...).WithAllowedMentions(&discord.AllowedMentions{}))
+	msg := twitterPreview(t, channelNSFW(channel, e.Client()), p.Gallery, page, quotePage, quoted)
+	_, err = e.UpdateInteractionResponse(galleryUpdate(msg))
 	return err
 }

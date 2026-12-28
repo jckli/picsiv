@@ -61,7 +61,7 @@ func OnMessageCreate(e *events.MessageCreate, b *dbot.Bot) {
 	if id == "" && twitterID == "" {
 		return
 	}
-	msg := discord.NewMessageCreate().WithMessageReferenceByID(e.Message.ID).WithAllowedMentions(&discord.AllowedMentions{})
+	var msg discord.MessageCreate
 	channel, ok := e.Channel()
 	if !ok {
 		return
@@ -73,22 +73,16 @@ func OnMessageCreate(e *events.MessageCreate, b *dbot.Bot) {
 			b.Logger.Warn("Twitter lookup failed", "id", twitterID, "error", err)
 			return
 		}
-		msg = twitterPreview(msg, t, nsfw, 1, 1, false)
+		msg = twitterPreview(t, nsfw, p.Gallery, 1, 1, false)
 	} else {
-		embed, file, components, buildErr := BuildPixivPost(id, nsfw, b)
-		if buildErr != nil {
-			sendErrorReply(b, fmt.Sprintf("%s\nRequester: %s", buildErr.Error(), e.Message.Author.ID.String()))
+		var err error
+		msg, err = BuildPixivPost(id, nsfw, p.Gallery, b)
+		if err != nil {
+			sendErrorReply(b, fmt.Sprintf("%s\nRequester: %s", err, e.Message.Author.ID.String()))
 			return
 		}
-
-		msg = msg.WithEmbeds(embed)
-		if file != nil {
-			msg = msg.WithFiles(file)
-		}
-		if len(components) > 0 {
-			msg = msg.WithComponents(components...)
-		}
 	}
+	msg = msg.WithMessageReferenceByID(e.Message.ID).WithAllowedMentions(&discord.AllowedMentions{})
 	if _, err := e.Client().Rest.CreateMessage(e.ChannelID, msg); err != nil {
 		b.Logger.Warn("Could not send link preview", "channel", e.ChannelID)
 	}

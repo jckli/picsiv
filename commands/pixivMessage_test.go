@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/jckli/picsiv/dbot"
 	"github.com/jckli/picsiv/utils"
 )
@@ -21,12 +22,12 @@ func TestCachedPostUsesOriginalAndChecksChannel(t *testing.T) {
 		t.Fatal("invalid artwork")
 	}
 	b.Cache.Add("123", &utils.PixivPost{ParsedHibiApiIllust: parsed})
-	embed, _, _, err := BuildPixivPost("123", true, b)
-	if err != nil || embed.Image == nil || embed.Image.URL != "https://pximg.jackli.dev/img-original/test.png" {
-		t.Fatalf("expected original image, got %v (%v)", embed.Image, err)
+	msg, err := BuildPixivPost("123", true, true, b)
+	if err != nil || msg.Embeds[0].Image == nil || msg.Embeds[0].Image.URL != "https://pximg.jackli.dev/img-original/test.png" {
+		t.Fatalf("expected original image, got %v (%v)", msg.Embeds[0].Image, err)
 	}
-	blocked, file, _, err := BuildPixivPost("123", false, b)
-	if err != nil || blocked.Image != nil || file != nil {
+	blocked, err := BuildPixivPost("123", false, true, b)
+	if err != nil || blocked.Embeds[0].Image != nil || len(blocked.Files) != 0 {
 		t.Fatal("cached image bypassed channel check")
 	}
 }
@@ -68,5 +69,31 @@ func TestConcurrentPostLookups(t *testing.T) {
 	group.Wait()
 	if calls.Load() != 2 {
 		t.Fatalf("expected one failed request and one retry, got %d", calls.Load())
+	}
+}
+
+func TestPixivGallery(t *testing.T) {
+	urls := []string{"a", "b", "c", "d", "e"}
+	post := &utils.PixivPost{ParsedHibiApiIllust: &utils.ParsedHibiApiIllust{Urls: urls}}
+	for _, tc := range []struct {
+		grid           bool
+		page, start, n int
+		counter        string
+	}{
+		{true, 1, 0, 4, "1/2"}, {true, 2, 4, 1, "2/2"}, {false, 3, 2, 1, "3/5"}, {true, 5, 4, 1, "2/2"},
+	} {
+		msg := pixivGallery("42", post, tc.page, tc.grid)
+		if len(msg.Embeds) != tc.n || len(msg.Components) != 1 {
+			t.Fatal("unexpected gallery size")
+		}
+		for i, e := range msg.Embeds {
+			if e.Image.URL != urls[tc.start+i] || e.URL != "https://www.pixiv.net/artworks/42" {
+				t.Fatal("incorrect artwork or order")
+			}
+		}
+		row := msg.Components[0].(discord.ActionRowComponent)
+		if row.Components[1].(discord.ButtonComponent).Label != tc.counter {
+			t.Fatal("wrong page count")
+		}
 	}
 }

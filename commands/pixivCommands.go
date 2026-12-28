@@ -234,8 +234,7 @@ func PixivRandomHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 		return errorHandler(e)
 	}
 
-	embed, file, components, buildErr := BuildPixivPost(id, channelNsfw, b)
-	return respondPixiv(e, embed, file, components, buildErr)
+	return respondArtwork(e, b, id, channelNsfw)
 }
 
 func PixivIllustHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -262,8 +261,7 @@ func PixivIllustHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 		nsfw = channel.NSFW()
 	}
 
-	embed, file, components, buildErr := BuildPixivPost(id, nsfw, b)
-	return respondPixiv(e, embed, file, components, buildErr)
+	return respondArtwork(e, b, id, nsfw)
 }
 
 func PixivUserHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -291,7 +289,7 @@ func PixivUserHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, components, buildErr := BuildPixivUserPost(id, 0, nsfw, b)
-	return respondPixiv(e, embed, nil, components, buildErr)
+	return respondPixiv(e, embed, components, buildErr)
 }
 
 func PixivRankingHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -324,7 +322,7 @@ func PixivRankingHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, components, buildErr := BuildPixivRankingPost(mode, date, 0, nsfw, b)
-	return respondPixiv(e, embed, nil, components, buildErr)
+	return respondPixiv(e, embed, components, buildErr)
 }
 
 func PixivSearchHandler(e *handler.CommandEvent, b *dbot.Bot) error {
@@ -345,25 +343,27 @@ func PixivSearchHandler(e *handler.CommandEvent, b *dbot.Bot) error {
 	}
 
 	embed, components, buildErr := BuildPixivSearchPost(query, typeOpt, sortOpt, 0, nsfwOpt, nsfw, b)
-	return respondPixiv(e, embed, nil, components, buildErr)
+	return respondPixiv(e, embed, components, buildErr)
 }
 
 func pixivUpdate(embed discord.Embed, components []discord.LayoutComponent) discord.MessageUpdate {
-	update := discord.MessageUpdate{Embeds: &[]discord.Embed{embed}}
-	if len(components) > 0 {
-		update.Components = &components
-	}
-	return update
+	return discord.NewMessageUpdate().WithEmbeds(embed).WithComponents(components...)
 }
 
-func respondPixiv(e *handler.CommandEvent, embed discord.Embed, file *discord.File, components []discord.LayoutComponent, buildErr error) error {
+func respondArtwork(e *handler.CommandEvent, b *dbot.Bot, id string, nsfw bool) error {
+	msg, err := BuildPixivPost(id, nsfw, galleryEnabled(b, e.GuildID()), b)
+	if err != nil {
+		return respondPixiv(e, discord.Embed{}, nil, err)
+	}
+	_, err = e.UpdateInteractionResponse(galleryUpdate(msg))
+	return err
+}
+
+func respondPixiv(e *handler.CommandEvent, embed discord.Embed, components []discord.LayoutComponent, buildErr error) error {
 	if buildErr != nil {
 		embed = discord.NewEmbed().WithTitle("Error").WithDescription(buildErr.Error()).WithColor(0xff524f)
 	}
 	update := pixivUpdate(embed, components)
-	if file != nil {
-		update.Files = []*discord.File{file}
-	}
 	_, err := e.UpdateInteractionResponse(update)
 	return err
 }
