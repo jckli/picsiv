@@ -12,19 +12,6 @@ import (
 	"github.com/jckli/picsiv/utils"
 )
 
-func compactCount(n int64) string {
-	if n < 1000 {
-		return strconv.FormatInt(n, 10)
-	}
-	value := float64(n)
-	unit := 0
-	for value >= 999.95 && unit < 3 {
-		value /= 1000
-		unit++
-	}
-	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + []string{"", "K", "M", "B"}[unit]
-}
-
 func twitterPreview(t *utils.Tweet, nsfw, grid bool, page, quotePage int, quoted bool) discord.MessageCreate {
 	if t.Sensitive && !nsfw {
 		return discord.NewMessageCreate().WithContent("This post is marked sensitive. Open it in an age-restricted channel.")
@@ -45,24 +32,17 @@ func twitterPreview(t *utils.Tweet, nsfw, grid bool, page, quotePage int, quoted
 		}
 		toggle = discord.NewActionRow(button)
 	}
-	const limit = 4000
 	original := "https://x.com/i/status/" + t.ID
-	text := t.Text
-	if len(text) > limit {
-		text = strings.ToValidUTF8(text[:limit-3], "") + "…"
+	stats := "💖" + compactCount(t.Likes) + " 🔁" + compactCount(t.Retweets) + " 💬" + compactCount(t.Replies)
+	if t.Views != nil {
+		stats += " 👀" + compactCount(*t.Views)
 	}
 	embed := discord.NewEmbed().WithTitle(title).WithURL(original).
 		WithAuthorName(fmt.Sprintf("%s (@%s)", t.Author.Name, t.Author.Handle)).
-		WithAuthorURL("https://x.com/"+t.Author.Handle).
-		WithDescription(text).WithColor(color).
-		AddField("❤️", compactCount(t.Likes), true).
-		AddField("🔁", compactCount(t.Retweets), true).
-		AddField("💬", compactCount(t.Replies), true).
+		WithAuthorURL("https://x.com/" + t.Author.Handle).
+		WithDescription(withStats(t.Text, stats)).WithColor(color).
 		WithFooterIcon("https://abs.twimg.com/responsive-web/client-web/icon-ios.77d25eba.png").
 		WithFooterText("X/Twitter")
-	if t.Views != nil {
-		embed = embed.AddField("👀", compactCount(*t.Views), true)
-	}
 	if t.CreatedTimestamp > 0 {
 		embed = embed.WithTimestamp(time.Unix(t.CreatedTimestamp, 0).UTC())
 	}

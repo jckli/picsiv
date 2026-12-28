@@ -97,3 +97,10 @@ func TestPixivGallery(t *testing.T) {
 		}
 	}
 }
+
+func TestPixivStats(t *testing.T) {
+	e := artworkEmbed("42", &utils.PixivPost{ParsedHibiApiIllust: &utils.ParsedHibiApiIllust{}, Views: 1200000, Bookmarks: 999995})
+	if len(e.Fields) != 0 || e.Description != "👀1.2M 🔖1M" {
+		t.Fatal(e.Description)
+	}
+}

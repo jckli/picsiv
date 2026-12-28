@@ -52,6 +52,10 @@ func loadPixivPost(id string, b *dbot.Bot) (*utils.PixivPost, error) {
 	})
 }
 
+func pixivStats(views, bookmarks int) string {
+	return "👀" + compactCount(int64(views)) + " 🔖" + compactCount(int64(bookmarks))
+}
+
 func artworkEmbed(id string, post *utils.PixivPost) discord.Embed {
 	footer := post.Tags
 	if footer == "" {
@@ -62,12 +66,10 @@ func artworkEmbed(id string, post *utils.PixivPost) discord.Embed {
 		WithAuthorURL(fmt.Sprintf("https://www.pixiv.net/users/%d", post.AuthorID)).
 		WithAuthorIcon(post.Avatar).
 		WithTitle(post.Title).
-		WithURL("https://www.pixiv.net/artworks/"+id).
-		WithDescription(post.Caption).
+		WithURL("https://www.pixiv.net/artworks/" + id).
+		WithDescription(withStats(post.Caption, pixivStats(post.Views, post.Bookmarks))).
 		WithColor(0x0096fa).
-		WithFooterText(footer).
-		AddField("👀", strconv.Itoa(post.Views), true).
-		AddField("🔖", strconv.Itoa(post.Bookmarks), true)
+		WithFooterText(footer)
 }
 
 func PixivButtonHandler(e *handler.ComponentEvent, b *dbot.Bot) error {
@@ -267,7 +269,7 @@ func BuildPixivUserPost(userID string, index int, isNSFWChannel bool, b *dbot.Bo
 		AddField("👥Following", strconv.Itoa(userResp.Profile.TotalFollowUsers), true).
 		AddField("Current Illustration", fmt.Sprintf("[%s](https://www.pixiv.net/artworks/%d)", currentIllust.Title, currentIllust.ID), false).
 		WithImage(illust.Urls[0]).
-		WithFooterText(fmt.Sprintf("👀 %s • 🔖 %s • Published %s", strconv.Itoa(currentIllust.TotalView), strconv.Itoa(currentIllust.TotalBookmarks), pubDate))
+		WithFooterText(pixivStats(currentIllust.TotalView, currentIllust.TotalBookmarks) + " • Published " + pubDate)
 
 	components := pixivUserComponents(userID, index, len(filtered), currentIllust.ID, len(illust.Urls))
 	return embed, components, nil
@@ -396,7 +398,7 @@ func BuildPixivRankingPost(mode, date string, index int, isNSFWChannel bool, b *
 		AddField("Rank", rankVal, true).
 		AddField("Ranking Mode", strings.Title(strings.ReplaceAll(displayMode, "_", " ")), true).
 		WithImage(illust.Urls[0]).
-		WithFooterText(fmt.Sprintf("👀 %s • 🔖 %s • Published %s", strconv.Itoa(currentIllust.TotalView), strconv.Itoa(currentIllust.TotalBookmarks), pubDate))
+		WithFooterText(pixivStats(currentIllust.TotalView, currentIllust.TotalBookmarks) + " • Published " + pubDate)
 
 	components := pixivRankingComponents(mode, date, index, len(filtered), currentIllust.ID, len(illust.Urls))
 	return embed, components, nil
@@ -528,7 +530,7 @@ func BuildPixivSearchPost(query, typeOpt, sortOpt string, index int, nsfwOpt boo
 		AddField("Search Type", typeLabel, true).
 		AddField("Current Illustration", fmt.Sprintf("[%s](https://www.pixiv.net/artworks/%d)", currentIllust.Title, currentIllust.ID), false).
 		WithImage(illust.Urls[0]).
-		WithFooterText(fmt.Sprintf("👀 %s • 🔖 %s • Published %s", strconv.Itoa(currentIllust.TotalView), strconv.Itoa(currentIllust.TotalBookmarks), pubDate))
+		WithFooterText(pixivStats(currentIllust.TotalView, currentIllust.TotalBookmarks) + " • Published " + pubDate)
 
 	components := pixivSearchComponents(query, typeOpt, sortOpt, nsfwOpt, index, len(filtered), currentIllust.ID, len(illust.Urls))
 	return embed, components, nil

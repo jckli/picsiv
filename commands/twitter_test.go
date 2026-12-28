@@ -16,7 +16,7 @@ func TestTwitterPreview(t *testing.T) {
 		{Type: "video", URL: "https://video.twimg.com.example.org/b.mp4"},
 	}
 	msg := twitterPreview(post, true, true, 1, 1, false)
-	if len(msg.Embeds) != 2 || len(msg.Embeds[0].Fields) != 3 || msg.Embeds[0].Image.URL != post.Media.All[0].URL || msg.Embeds[0].URL != msg.Embeds[1].URL || msg.Content != post.Media.All[2].URL {
+	if len(msg.Embeds) != 2 || msg.Embeds[0].Description != "💖0 🔁0 💬0" || msg.Embeds[0].Image.URL != post.Media.All[0].URL || msg.Embeds[0].URL != msg.Embeds[1].URL || msg.Content != post.Media.All[2].URL {
 		t.Fatal("unexpected gallery or video")
 	}
 	blocked := twitterPreview(post, false, true, 1, 1, false)
@@ -26,8 +26,8 @@ func TestTwitterPreview(t *testing.T) {
 }
 
 func TestTwitterGallery(t *testing.T) {
-	views := int64(124000)
-	post := &utils.Tweet{ID: "42", Likes: 18294, Retweets: 2431, Replies: 128, Views: &views, CreatedTimestamp: 1666809958}
+	views := int64(120000)
+	post := &utils.Tweet{ID: "42", Text: "Caption", Likes: 3540, Retweets: 610, Replies: 128, Views: &views, CreatedTimestamp: 1666809958}
 	post.Author.Name = "Artist"
 	post.Author.Handle = "artist"
 	for _, name := range []string{"a", "b", "c", "d"} {
@@ -44,14 +44,8 @@ func TestTwitterGallery(t *testing.T) {
 	if first.Timestamp.Unix() != post.CreatedTimestamp || first.Footer.Text != "X/Twitter" || first.Footer.IconURL == "" {
 		t.Fatal("incorrect footer")
 	}
-	if len(first.Fields) != 4 {
-		t.Fatal("missing engagement fields")
-	}
-	for i, value := range []string{"18.3K", "2.4K", "128", "124K"} {
-		field := first.Fields[i]
-		if field.Value != value || field.Inline == nil || !*field.Inline {
-			t.Fatalf("unexpected field %d: %+v", i, field)
-		}
+	if len(first.Fields) != 0 || first.Description != "Caption\n\n💖3.54K 🔁610 💬128 👀120K" {
+		t.Fatal(first.Description)
 	}
 	for i, e := range msg.Embeds {
 		if e.URL != first.URL || e.Image.URL != post.Media.All[i].URL || i > 0 && (e.Author != nil || e.Footer != nil || len(e.Fields) != 0) {
