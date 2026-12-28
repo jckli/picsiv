@@ -42,3 +42,26 @@ func TestSettingsPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicSettingsPanels(t *testing.T) {
+	for _, grid := range []bool{true, false} {
+		msg := settingsPanel(settings.Platforms{Pixiv: true, Gallery: grid})
+		if msg.Flags != discord.MessageFlagIsComponentsV2 || len(msg.Components) != 2 {
+			t.Fatal("expected two public panels")
+		}
+		for i, component := range msg.Components {
+			row := component.(discord.ContainerComponent).Components[1].(discord.ActionRowComponent)
+			if len(row.Components) != 2 {
+				t.Fatal("expected two choices per panel")
+			}
+			left := row.Components[0].(discord.ButtonComponent)
+			right := row.Components[1].(discord.ButtonComponent)
+			if i == 0 && (left.CustomID != "/settings/pixiv/off" || right.CustomID != "/settings/twitter/on") {
+				t.Fatal("unexpected service controls")
+			}
+			if i == 1 && (left.Disabled != grid || right.Disabled == grid || left.CustomID != "/settings/gallery/on" || right.CustomID != "/settings/gallery/off") {
+				t.Fatal("incorrect gallery selection")
+			}
+		}
+	}
+}

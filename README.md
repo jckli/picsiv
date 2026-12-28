@@ -16,7 +16,7 @@ theres also features that use reddit's api, and a bunch of my other cloudflare w
 
 ## automatic previews
 
-Server managers can run `/settings` to toggle automatic replies. Pixiv starts on. Twitter/X starts off. Gallery defaults to four images per page for Pixiv and Twitter/X, including quoted posts. Turn Gallery off in `/settings` for one image per page. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
+Members can run `/settings` to show both panels in the current channel. Only members with Manage Server or Administrator can change the server-wide settings. Pixiv starts on. Twitter/X starts off. Gallery defaults to four images per page for Pixiv and Twitter/X, including quoted posts. Choose **1 image** under **Gallery layout** for one image per page. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
 
 Twitter/X sends the numeric post ID to [FxTwitter](https://github.com/FxEmbed/FxEmbed/wiki/Status-Fetch-API). Picsiv caches up to 256 public posts for two minutes and checks the sensitive flag per channel. Discord fetches media directly from Twitter. Video links too long for one message use fixupx.com.
 
