@@ -17,30 +17,31 @@ func canManage(m *discord.ResolvedMember) bool {
 	return m != nil && (m.Permissions.Has(discord.PermissionManageGuild) || m.Permissions.Has(discord.PermissionAdministrator))
 }
 
-func settingsPanel(p settings.Platforms) discord.MessageCreate {
-	button := func(name, key string, on bool) discord.ButtonComponent {
+func settingsPanel(p settings.Platforms, permissions *discord.Permissions) discord.MessageCreate {
+	row := func(text, key string, on bool, yes, no string) discord.SectionComponent {
+		id := "/settings/" + key
+		button := discord.NewSecondaryButton(no, id+"/on")
 		if on {
-			return discord.NewSuccessButton(name+" · On", "/settings/"+key+"/off")
+			button = discord.NewSuccessButton(yes, id+"/off")
 		}
-		return discord.NewSecondaryButton(name+" · Off", "/settings/"+key+"/on")
+		return discord.NewSection(discord.NewTextDisplay(text)).WithAccessory(button)
 	}
-	layout := func(name, state string, selected bool) discord.ButtonComponent {
-		id := "/settings/gallery/" + state
-		if selected {
-			return discord.NewSuccessButton("✓ "+name, id).WithDisabled(true)
-		}
-		return discord.NewSecondaryButton(name, id)
+	original := "**Hide original preview**"
+	if permissions == nil || !permissions.Has(discord.PermissionManageMessages) {
+		original += "\n-# Unavailable here · Picsiv needs Manage Messages."
+	} else {
+		original += "\n-# Keeps the sender and link after Picsiv replies."
 	}
-	services := discord.NewContainer(
-		discord.NewTextDisplay("## Automatic previews\nChoose which links Picsiv previews across this server."),
-		discord.NewActionRow(button("Pixiv", "pixiv", p.Pixiv), button("X/Twitter", "twitter", p.Twitter)),
+	panel := discord.NewContainer(
+		discord.NewTextDisplay("## Picsiv settings\n-# Server-wide · Manage Server required to edit"),
+		discord.NewSmallSeparator(),
+		row("**Pixiv**", "pixiv", p.Pixiv, "On", "Off"),
+		row("**X/Twitter**", "twitter", p.Twitter, "On", "Off"),
+		discord.NewSmallSeparator(),
+		row("**Images per page**", "gallery", p.Gallery, "Up to 4", "1 image"),
+		row(original, "original", p.HideOriginal, "On", "Off"),
 	).WithAccentColor(0x0096fa)
-	gallery := discord.NewContainer(
-		discord.NewTextDisplay("## Gallery layout\nChoose how many images appear per page on Pixiv and X/Twitter."),
-		discord.NewActionRow(layout("Up to 4 images", "on", p.Gallery), layout("1 image", "off", !p.Gallery)),
-		discord.NewTextDisplay("-# Only members with Manage Server or Administrator can change these settings."),
-	).WithAccentColor(0x5865f2)
-	return discord.NewMessageCreate().WithIsComponentsV2(true).WithComponents(services, gallery)
+	return discord.NewMessageCreate().WithIsComponentsV2(true).WithComponents(panel)
 }
 
 func privateMessage(text string) discord.MessageCreate {
@@ -55,7 +56,7 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 		if b.Settings == nil {
 			return e.CreateMessage(privateMessage("Server settings are unavailable. Only Pixiv previews are enabled."))
 		}
-		return e.CreateMessage(settingsPanel(b.Settings.Get(e.GuildID().String())))
+		return e.CreateMessage(settingsPanel(b.Settings.Get(e.GuildID().String()), e.AppPermissions()))
 	})
 	h.Component("/settings/{platform}/{state}", func(e *handler.ComponentEvent) error {
 		if e.GuildID() == nil || !canManage(e.Member()) {
@@ -73,12 +74,14 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 				p.Twitter = on
 			case "gallery":
 				p.Gallery = on
+			case "original":
+				p.HideOriginal = on
 			}
 		})
 		if err != nil {
 			return e.CreateMessage(privateMessage("Could not save the change. Please try again."))
 		}
-		update := discord.NewMessageUpdate().WithIsComponentsV2(true).WithComponents(settingsPanel(p).Components...)
+		update := discord.NewMessageUpdate().WithIsComponentsV2(true).WithComponents(settingsPanel(p, e.AppPermissions()).Components...)
 		if len(e.Message.Embeds) > 0 {
 			update = update.ClearEmbeds()
 		}

@@ -11,12 +11,13 @@ import (
 )
 
 type Platforms struct {
-	Pixiv   bool `bson:"pixiv"`
-	Twitter bool `bson:"twitter"`
-	Gallery bool `bson:"gallery"`
+	Pixiv        bool `bson:"pixiv"`
+	Twitter      bool `bson:"twitter"`
+	Gallery      bool `bson:"gallery"`
+	HideOriginal bool `bson:"hideOriginal"`
 }
 
-func defaults() Platforms { return Platforms{Pixiv: true, Gallery: true} }
+func defaults() Platforms { return Platforms{Pixiv: true, Gallery: true, HideOriginal: true} }
 
 type Store struct {
 	collection *mongo.Collection

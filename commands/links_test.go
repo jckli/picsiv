@@ -1,9 +1,13 @@
 package commands
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jckli/picsiv/settings"
 )
 
@@ -43,25 +47,84 @@ func TestSettingsPermissions(t *testing.T) {
 	}
 }
 
-func TestPublicSettingsPanels(t *testing.T) {
-	for _, grid := range []bool{true, false} {
-		msg := settingsPanel(settings.Platforms{Pixiv: true, Gallery: grid})
-		if msg.Flags != discord.MessageFlagIsComponentsV2 || len(msg.Components) != 2 {
-			t.Fatal("expected two public panels")
+func TestPublicSettingsPanel(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		perms := discord.PermissionsNone
+		if allowed {
+			perms = discord.PermissionManageMessages
 		}
-		for i, component := range msg.Components {
-			row := component.(discord.ContainerComponent).Components[1].(discord.ActionRowComponent)
-			if len(row.Components) != 2 {
-				t.Fatal("expected two choices per panel")
+		msg := settingsPanel(settings.Platforms{Pixiv: true, Gallery: true, HideOriginal: allowed}, &perms)
+		if msg.Flags != discord.MessageFlagIsComponentsV2 || len(msg.Components) != 1 {
+			t.Fatal("expected public settings card")
+		}
+		card := msg.Components[0].(discord.ContainerComponent)
+		for i, want := range map[int]string{2: "pixiv/off", 3: "twitter/on", 5: "gallery/off", 6: "original/on"} {
+			section := card.Components[i].(discord.SectionComponent)
+			if i == 6 {
+				if allowed {
+					want = "original/off"
+				}
+				if strings.Contains(section.Components[0].(discord.TextDisplayComponent).Content, "Unavailable here") == allowed {
+					t.Fatal("wrong permission hint")
+				}
 			}
-			left := row.Components[0].(discord.ButtonComponent)
-			right := row.Components[1].(discord.ButtonComponent)
-			if i == 0 && (left.CustomID != "/settings/pixiv/off" || right.CustomID != "/settings/twitter/on") {
-				t.Fatal("unexpected service controls")
-			}
-			if i == 1 && (left.Disabled != grid || right.Disabled == grid || left.CustomID != "/settings/gallery/on" || right.CustomID != "/settings/gallery/off") {
-				t.Fatal("incorrect gallery selection")
+			if section.Accessory.(discord.ButtonComponent).CustomID != "/settings/"+want {
+				t.Fatal("unexpected setting action")
 			}
 		}
+	}
+}
+
+func TestCanReplace(t *testing.T) {
+	const link = "https://x.com/artist/status/123"
+	original := discord.Message{Content: "look " + link}
+	reply := discord.Message{Embeds: []discord.Embed{{URL: link}}}
+	if !canReplace(&original, &reply) {
+		t.Fatal("missing replacement")
+	}
+	original.Content += " https://example.com"
+	if canReplace(&original, &reply) {
+		t.Fatal("would hide unrelated preview")
+	}
+	original.Content = link
+	original.Flags = discord.MessageFlagSuppressEmbeds
+	if canReplace(&original, &reply) {
+		t.Fatal("already suppressed")
+	}
+	original.Flags = 0
+	reply.Embeds[0].URL = ""
+	if canReplace(&original, &reply) || canReplace(&original, &discord.Message{}) {
+		t.Fatal("no successful preview")
+	}
+}
+
+func TestSuppressionPermissions(t *testing.T) {
+	c := cache.New(cache.WithCaches(cache.FlagRoles, cache.FlagChannels, cache.FlagMembers))
+	client := &bot.Client{Caches: c}
+	var channel discord.GuildTextChannel
+	if err := channel.UnmarshalJSON([]byte(`{"id":"2","guild_id":"1","type":0}`)); err != nil {
+		t.Fatal(err)
+	}
+	var thread discord.GuildThread
+	if err := thread.UnmarshalJSON([]byte(`{"id":"3","guild_id":"1","parent_id":"2","type":11}`)); err != nil {
+		t.Fatal(err)
+	}
+	self := discord.User{ID: 4}
+	c.SetSelfUser(discord.OAuth2User{User: self})
+	c.AddMember(discord.Member{User: self, GuildID: 1, RoleIDs: []snowflake.ID{5}})
+	if canSuppress(channel, client) {
+		t.Fatal("unexpected permission")
+	}
+	c.AddRole(discord.Role{ID: 5, GuildID: 1, Permissions: discord.PermissionManageMessages})
+	c.AddChannel(channel)
+	if !canSuppress(channel, client) || !canSuppress(thread, client) {
+		t.Fatal("missing inherited permission")
+	}
+	if err := channel.UnmarshalJSON([]byte(`{"id":"2","guild_id":"1","type":0,"permission_overwrites":[{"id":"4","type":1,"allow":"0","deny":"8192"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	c.AddChannel(channel)
+	if canSuppress(channel, client) || canSuppress(thread, client) {
+		t.Fatal("channel denial ignored")
 	}
 }

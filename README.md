@@ -16,9 +16,11 @@ theres also features that use reddit's api, and a bunch of my other cloudflare w
 
 ## automatic previews
 
-Members can run `/settings` to show both panels in the current channel. Only members with Manage Server or Administrator can change the server-wide settings. Pixiv starts on. Twitter/X starts off. Gallery defaults to four images per page for Pixiv and Twitter/X, including quoted posts. Choose **1 image** under **Gallery layout** for one image per page. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
+Members can run `/settings` to show the public settings card in the current channel. Only members with Manage Server or Administrator can change the server-wide settings. Pixiv starts on. X/Twitter starts off. Gallery defaults to four images per page for Pixiv and X/Twitter, including quoted posts. Use **Images per page** to switch between one and four. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
 
-Twitter/X sends the numeric post ID to [FxTwitter](https://github.com/FxEmbed/FxEmbed/wiki/Status-Fetch-API). Picsiv caches up to 256 public posts for two minutes and checks the sensitive flag per channel. Discord fetches media directly from Twitter. Video links too long for one message use fixupx.com.
+**Hide original preview** starts on. After posting a replacement for a single link, Picsiv hides Discord’s preview while keeping the original message and sender. This requires **Manage Messages** in that channel. Grant it to the existing bot role if desired. No new invite is needed.
+
+X/Twitter sends the numeric post ID to [FxTwitter](https://github.com/FxEmbed/FxEmbed/wiki/Status-Fetch-API). Picsiv caches up to 256 public posts for two minutes and checks the sensitive flag per channel. Discord fetches media directly from Twitter. Video links too long for one message use fixupx.com.
 
 Pixiv keeps its own channel checks and direct GIF uploads.
 

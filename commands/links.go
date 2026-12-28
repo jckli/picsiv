@@ -83,9 +83,41 @@ func OnMessageCreate(e *events.MessageCreate, b *dbot.Bot) {
 		}
 	}
 	msg = msg.WithMessageReferenceByID(e.Message.ID).WithAllowedMentions(&discord.AllowedMentions{})
-	if _, err := e.Client().Rest.CreateMessage(e.ChannelID, msg); err != nil {
+	reply, err := e.Client().Rest.CreateMessage(e.ChannelID, msg)
+	if err != nil {
 		b.Logger.Warn("Could not send link preview", "channel", e.ChannelID)
+		return
 	}
+	if b.Settings == nil || !p.HideOriginal || !canReplace(&e.Message, reply) || !canSuppress(channel, e.Client()) {
+		return
+	}
+	update := discord.NewMessageUpdate().WithFlags(e.Message.Flags.Add(discord.MessageFlagSuppressEmbeds))
+	if _, err := e.Client().Rest.UpdateMessage(e.ChannelID, e.Message.ID, update); err != nil {
+		b.Logger.Warn("Could not hide original preview", "channel", e.ChannelID, "error", err)
+	}
+}
+
+func canReplace(original, reply *discord.Message) bool {
+	return len(reply.Embeds) > 0 && reply.Embeds[0].URL != "" &&
+		!original.Flags.Has(discord.MessageFlagSuppressEmbeds) &&
+		len(links.FindAllStringIndex(original.Content, 2)) == 1
+}
+
+func canSuppress(channel discord.GuildChannel, client *bot.Client) bool {
+	member, ok := client.Caches.SelfMember(channel.GuildID())
+	if !ok {
+		return false
+	}
+	if thread, ok := channel.(discord.GuildThread); ok {
+		if thread.ParentID() == nil {
+			return false
+		}
+		channel, ok = client.Caches.Channel(*thread.ParentID())
+		if !ok {
+			return false
+		}
+	}
+	return client.Caches.MemberPermissionsInChannel(channel, member).Has(discord.PermissionManageMessages)
 }
 
 func channelNSFW(channel discord.GuildMessageChannel, client *bot.Client) bool {

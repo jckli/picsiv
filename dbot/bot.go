@@ -65,7 +65,8 @@ func (b *Bot) Setup(opts ...bot.ConfigOpt) (*bot.Client, error) {
 			),
 		),
 		bot.WithCacheConfigOpts(
-			cache.WithCaches(cache.FlagGuilds, cache.FlagChannels),
+			cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers),
+			cache.WithMemberCachePolicy(func(m discord.Member) bool { return b.Client != nil && m.User.ID == b.Client.ID() }),
 		),
 	}
 
