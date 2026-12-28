@@ -18,7 +18,16 @@ const maxResponseSize = 32 << 20
 
 func getJSON[T any](url string) (T, error) {
 	var result T
-	resp, err := client.Get(url)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return result, err
+	}
+	return requestJSON[T](req, maxResponseSize)
+}
+
+func requestJSON[T any](req *http.Request, limit int) (T, error) {
+	var result T
+	resp, err := client.Do(req)
 	if err != nil {
 		return result, err
 	}
@@ -26,11 +35,11 @@ func getJSON[T any](url string) (T, error) {
 	if resp.StatusCode != http.StatusOK {
 		return result, fmt.Errorf("upstream HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return result, err
 	}
-	if len(data) > maxResponseSize {
+	if len(data) > limit {
 		return result, fmt.Errorf("upstream response too large")
 	}
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {

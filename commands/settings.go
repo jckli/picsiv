@@ -47,8 +47,8 @@ func registerSettings(h *handler.Mux, b *dbot.Bot) {
 			return e.CreateMessage(privateMessage("Server settings are unavailable. Only Pixiv previews are enabled."))
 		}
 		const text = "**Automatic link previews**\n" +
-			"Enabled social links use third-party services (fixupx.com, kkinstagram.com and kktiktok.com). " +
-			"They receive the post path without tracking parameters. Wrap a link in < > to skip its preview."
+			"Enabled social links use third-party services (api.fxtwitter.com, fixupx.com, kkinstagram.com and kktiktok.com). " +
+			"They receive the post ID or path without tracking parameters. Wrap a link in < > to skip its preview."
 		row := settingsRow(b.Settings.Get(e.GuildID().String()))
 		return e.CreateMessage(privateMessage(text).WithComponents(row))
 	})

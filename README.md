@@ -18,7 +18,9 @@ theres also features that use reddit's api, and a bunch of my other cloudflare w
 
 Server managers can run `/settings` to toggle automatic replies. Pixiv starts on. Twitter/X, Instagram and TikTok start off. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
 
-The social previews use fixupx.com, kkinstagram.com and kktiktok.com. Discord fetches these links with the post path, without query strings or fragments. The external providers control playback, galleries and sensitive content filtering. Pixiv keeps its own channel checks and direct GIF uploads.
+Twitter/X sends the numeric post ID to [FxTwitter](https://github.com/FxEmbed/FxEmbed/wiki/Status-Fetch-API). Picsiv caches up to 256 public posts for two minutes and checks the sensitive flag per channel. Discord fetches media directly from Twitter. Video links too long for one message use fixupx.com.
+
+Instagram and TikTok use kkinstagram.com and kktiktok.com without query strings or fragments. Those providers control playback and filtering. Pixiv keeps its own channel checks and direct GIF uploads.
 
 For persistent settings, set `MONGODB_URI` in `default/picsiv-secrets` and restart the deployment. Give the dedicated account read/write access to the `picsiv` database. The single replica loads `picsiv.guilds` on startup. Without a working connection at startup, Picsiv uses defaults and disables settings changes.
 
