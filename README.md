@@ -22,7 +22,7 @@ Twitter/X sends the numeric post ID to [FxTwitter](https://github.com/FxEmbed/Fx
 
 Instagram and TikTok use kkinstagram.com and kktiktok.com without query strings or fragments. Those providers control playback and filtering. Pixiv keeps its own channel checks and direct GIF uploads.
 
-For persistent settings, set `MONGODB_URI` in `default/picsiv-secrets` and restart the deployment. Give the dedicated account read/write access to the `picsiv` database. The single replica loads `picsiv.guilds` on startup. Without a working connection at startup, Picsiv uses defaults and disables settings changes.
+For persistent settings, set `MONGODB_URI` in `default/picsiv-secrets` and restart the deployment. Give the dedicated account read/write access to the `sage` database. The single replica loads `sage.cypher` on startup. Without a working connection at startup, Picsiv uses defaults and disables settings changes.
 
 ## screenshots
 

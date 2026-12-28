@@ -29,7 +29,7 @@ func Open(uri string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{collection: client.Database("picsiv").Collection("guilds")}
+	s := &Store{collection: client.Database("sage").Collection("cypher")}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := s.load(ctx); err != nil {
