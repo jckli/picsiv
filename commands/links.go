@@ -73,7 +73,7 @@ func OnMessageCreate(e *events.MessageCreate, b *dbot.Bot) {
 			b.Logger.Warn("Twitter lookup failed", "id", twitterID, "error", err)
 			return
 		}
-		msg = twitterPreview(msg, t, nsfw, 1, 1)
+		msg = twitterPreview(msg, t, nsfw, 1, 1, false)
 	} else {
 		embed, file, components, buildErr := BuildPixivPost(id, nsfw, b)
 		if buildErr != nil {

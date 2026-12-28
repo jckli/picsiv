@@ -15,11 +15,11 @@ func TestTwitterPreview(t *testing.T) {
 		{Type: "video", URL: "https://video.twimg.com/a.mp4"},
 		{Type: "video", URL: "https://video.twimg.com.example.org/b.mp4"},
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), post, true, 1, 1)
+	msg := twitterPreview(discord.NewMessageCreate(), post, true, 1, 1, false)
 	if len(msg.Embeds) != 2 || len(msg.Embeds[0].Fields) != 3 || msg.Embeds[0].Image.URL != post.Media.All[0].URL || msg.Embeds[0].URL != msg.Embeds[1].URL || msg.Content != post.Media.All[2].URL {
 		t.Fatal("unexpected gallery or video")
 	}
-	blocked := twitterPreview(discord.NewMessageCreate(), post, false, 1, 1)
+	blocked := twitterPreview(discord.NewMessageCreate(), post, false, 1, 1, false)
 	if len(blocked.Embeds) != 0 || blocked.Content == msg.Content {
 		t.Fatal("sensitive post leaked across channels")
 	}
@@ -33,7 +33,7 @@ func TestTwitterGallery(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d"} {
 		post.Media.All = append(post.Media.All, utils.TweetMedia{Type: "photo", URL: "https://pbs.twimg.com/media/" + name + ".jpg?name=orig"})
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), post, false, 1, 1)
+	msg := twitterPreview(discord.NewMessageCreate(), post, false, 1, 1, false)
 	if len(msg.Embeds) != 4 {
 		t.Fatal("missing photos")
 	}
@@ -71,7 +71,7 @@ func TestTwitterPages(t *testing.T) {
 func checkNinePhotos(t *testing.T, post *utils.Tweet) {
 	t.Helper()
 	for i, n := range []int{4, 4, 1} {
-		msg := twitterPreview(discord.NewMessageCreate(), post, false, i+1, 1)
+		msg := twitterPreview(discord.NewMessageCreate(), post, false, i+1, 1, false)
 		if len(msg.Embeds) != n || len(msg.Components) != 1 {
 			t.Fatalf("page %d has %d images and %d rows", i+1, len(msg.Embeds), len(msg.Components))
 		}
@@ -91,23 +91,35 @@ func TestQuotePages(t *testing.T) {
 			p.Media.All = append(p.Media.All, utils.TweetMedia{Type: "photo", URL: "https://pbs.twimg.com/media/" + p.ID + name + ".jpg"})
 		}
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), post, false, 2, 1)
-	if len(msg.Embeds) != 5 || len(msg.Components) != 2 || msg.Embeds[0].Image.URL != post.Media.All[4].URL || msg.Embeds[1].Image.URL != post.Quote.Media.All[0].URL || msg.Embeds[1].Author.URL != "https://x.com/artist" {
-		t.Fatal("incorrect gallery or attribution")
-	}
-	for i, want := range []string{"/twitter/42/page/1:1", "/twitter/42/page/2:2"} {
-		row := msg.Components[i].(discord.ActionRowComponent)
-		if row.Components[i*2].(discord.ButtonComponent).CustomID != want {
-			t.Fatal("navigation lost the other gallery's page")
+	for _, tc := range []struct {
+		quoted       bool
+		main, quote  int
+		source       *utils.Tweet
+		index        int
+		toggle, next string
+	}{
+		{false, 2, 1, post, 4, "q:2:1", "3:1"},
+		{true, 2, 1, post.Quote, 0, "2:1", "q:2:2"},
+		{true, 2, 2, post.Quote, 4, "2:2", "q:2:3"},
+		{false, 2, 2, post, 4, "q:2:2", "3:2"},
+	} {
+		msg := twitterPreview(discord.NewMessageCreate(), post, false, tc.main, tc.quote, tc.quoted)
+		if len(msg.Embeds) != min(4, 5-tc.index) || msg.Embeds[0].Image.URL != tc.source.Media.All[tc.index].URL || len(msg.Components) != 2 {
+			t.Fatal("incorrect gallery")
+		}
+		for i, want := range []string{tc.next, tc.toggle} {
+			row := msg.Components[i].(discord.ActionRowComponent)
+			if got := row.Components[len(row.Components)-1].(discord.ButtonComponent).CustomID; got != "/twitter/42/page/"+want {
+				t.Fatalf("unexpected navigation %s", got)
+			}
 		}
 	}
 	post.Quote.Sensitive = true
-	msg = twitterPreview(discord.NewMessageCreate(), post, false, 2, 1)
-	if len(msg.Embeds) != 2 || msg.Embeds[1].Image != nil || len(msg.Components) != 1 {
-		t.Fatal("sensitive quote exposed")
-	}
-	post.Quote.Author.Protected = true
-	if len(twitterPreview(discord.NewMessageCreate(), post, true, 2, 1).Embeds) != 1 {
-		t.Fatal("protected quote exposed")
+	for _, nsfw := range []bool{false, true} {
+		post.Quote.Author.Protected = nsfw
+		msg := twitterPreview(discord.NewMessageCreate(), post, nsfw, 2, 1, true)
+		if len(msg.Components) != 1 || msg.Embeds[0].Image.URL != post.Media.All[4].URL {
+			t.Fatal("restricted quote visible")
+		}
 	}
 }

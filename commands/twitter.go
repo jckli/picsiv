@@ -25,34 +25,27 @@ func compactCount(n int64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + []string{"", "K", "M", "B"}[unit]
 }
 
-func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page, quotePage int) discord.MessageCreate {
+func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page, quotePage int, quoted bool) discord.MessageCreate {
 	if t.Sensitive && !nsfw {
 		return msg.WithContent("This post is marked sensitive. Open it in an age-restricted channel.")
 	}
 	q := t.Quote
-	if q != nil && (q.Author.Protected || q.Author.Handle == "" || !numericPattern.MatchString(q.ID) || q.ID == t.ID) {
-		q = nil
-	}
-	limit := 4000
-	if q != nil {
-		limit = 2500
-	}
 	prefix := "/twitter/" + t.ID + "/page/"
-	msg = appendTweet(msg, t, page, limit, prefix+"%d:"+strconv.Itoa(quotePage), false)
-	if q == nil {
-		return msg
-	}
-	if q.Sensitive && !nsfw {
-		return msg.AddEmbeds(discord.NewEmbed().WithDescription("The quoted post is marked sensitive."))
-	}
-	return appendTweet(msg, q, quotePage, limit, prefix+strconv.Itoa(page)+":%d", true)
-}
-
-func appendTweet(msg discord.MessageCreate, t *utils.Tweet, page, limit int, pattern string, quoted bool) discord.MessageCreate {
+	pattern := prefix + "%d:" + strconv.Itoa(quotePage)
 	title, label, color := "View post on X", "Post ", 0x1d9bf0
-	if quoted {
-		title, label, color = "↳ View quoted post", "Quote ", 0x15689e
+	var toggle discord.LayoutComponent
+	if q != nil && !q.Author.Protected && q.Author.Handle != "" && numericPattern.MatchString(q.ID) && q.ID != t.ID && (!q.Sensitive || nsfw) {
+		state := fmt.Sprintf("%d:%d", page, quotePage)
+		button := discord.NewSecondaryButton("View quoted post", prefix+"q:"+state)
+		if quoted {
+			button = discord.NewSecondaryButton("Back to original", prefix+state)
+			pattern = prefix + "q:" + strconv.Itoa(page) + ":%d"
+			t, page = q, quotePage
+			title, label, color = "View quoted post on X", "Quote ", 0x15689e
+		}
+		toggle = discord.NewActionRow(button)
 	}
+	const limit = 4000
 	original := "https://x.com/i/status/" + t.ID
 	text := t.Text
 	if len(text) > limit {
@@ -85,6 +78,9 @@ func appendTweet(msg discord.MessageCreate, t *utils.Tweet, page, limit int, pat
 		msg = msg.AddComponents(pageButtons(pattern, label, page, total)...)
 		media = media[(page-1)*4 : min(page*4, len(media))]
 	}
+	if toggle != nil {
+		msg = msg.AddComponents(toggle)
+	}
 	for _, m := range media {
 		switch m.Type {
 		case "photo":
@@ -104,11 +100,8 @@ func appendTweet(msg discord.MessageCreate, t *utils.Tweet, page, limit int, pat
 	}
 	if len(videos) > 0 {
 		links := strings.Join(videos, "\n")
-		if len(links) > 999 {
+		if len(links) > 2000 {
 			links = "https://fixupx.com/i/status/" + t.ID
-		}
-		if msg.Content != "" {
-			links = msg.Content + "\n" + links
 		}
 		msg = msg.WithContent(links)
 	}
@@ -130,7 +123,8 @@ func twitterPage(e *handler.ComponentEvent, b *dbot.Bot) error {
 	if err != nil {
 		return err
 	}
-	main, quote, paired := strings.Cut(e.Vars["page"], ":")
+	state, quoted := strings.CutPrefix(e.Vars["page"], "q:")
+	main, quote, paired := strings.Cut(state, ":")
 	if !paired {
 		quote = "1"
 	}
@@ -139,7 +133,7 @@ func twitterPage(e *handler.ComponentEvent, b *dbot.Bot) error {
 	if err != nil || quoteErr != nil || page < 1 || quotePage < 1 {
 		return fmt.Errorf("invalid Twitter page")
 	}
-	msg := twitterPreview(discord.NewMessageCreate(), t, channelNSFW(channel, e.Client()), page, quotePage)
+	msg := twitterPreview(discord.NewMessageCreate(), t, channelNSFW(channel, e.Client()), page, quotePage, quoted)
 	_, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(msg.Content).WithEmbeds(msg.Embeds...).WithComponents(msg.Components...).WithAllowedMentions(&discord.AllowedMentions{}))
 	return err
 }
