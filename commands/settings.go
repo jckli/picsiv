@@ -33,10 +33,10 @@ func settingsPanel(p settings.Platforms) discord.MessageCreate {
 	}
 	services := discord.NewContainer(
 		discord.NewTextDisplay("## Automatic previews\nChoose which links Picsiv previews across this server."),
-		discord.NewActionRow(button("Pixiv", "pixiv", p.Pixiv), button("Twitter / X", "twitter", p.Twitter)),
+		discord.NewActionRow(button("Pixiv", "pixiv", p.Pixiv), button("X/Twitter", "twitter", p.Twitter)),
 	).WithAccentColor(0x0096fa)
 	gallery := discord.NewContainer(
-		discord.NewTextDisplay("## Gallery layout\nChoose how many images appear per page on Pixiv and Twitter / X."),
+		discord.NewTextDisplay("## Gallery layout\nChoose how many images appear per page on Pixiv and X/Twitter."),
 		discord.NewActionRow(layout("Up to 4 images", "on", p.Gallery), layout("1 image", "off", !p.Gallery)),
 		discord.NewTextDisplay("-# Only members with Manage Server or Administrator can change these settings."),
 	).WithAccentColor(0x5865f2)
