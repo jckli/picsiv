@@ -34,14 +34,18 @@ func twitterPreview(msg discord.MessageCreate, t *utils.Tweet, nsfw bool, page i
 	if len(text) > 4000 {
 		text = strings.ToValidUTF8(text[:3997], "") + "…"
 	}
-	stats := fmt.Sprintf("❤️ %s   🔁 %s   💬 %s", compactCount(t.Likes), compactCount(t.Retweets), compactCount(t.Replies))
-	if t.Views != nil {
-		stats += "   👁️ " + compactCount(*t.Views)
-	}
-	embed := discord.NewEmbed().WithURL(original).WithAuthorURL(original).
+	embed := discord.NewEmbed().WithTitle("View post on X").WithURL(original).
 		WithAuthorName(fmt.Sprintf("%s (@%s)", t.Author.Name, t.Author.Handle)).
+		WithAuthorURL("https://x.com/"+t.Author.Handle).
 		WithDescription(text).WithColor(0x1d9bf0).
-		WithFooterText(stats + "   ·   𝕏 Twitter")
+		AddField("❤️", compactCount(t.Likes), true).
+		AddField("🔁", compactCount(t.Retweets), true).
+		AddField("💬", compactCount(t.Replies), true).
+		WithFooterIcon("https://abs.twimg.com/icons/apple-touch-icon-192x192.png").
+		WithFooterText("X/Twitter")
+	if t.Views != nil {
+		embed = embed.AddField("👀", compactCount(*t.Views), true)
+	}
 	if t.CreatedTimestamp > 0 {
 		embed = embed.WithTimestamp(time.Unix(t.CreatedTimestamp, 0).UTC())
 	}
