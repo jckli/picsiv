@@ -14,11 +14,21 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jckli/picsiv/commands"
 	"github.com/jckli/picsiv/dbot"
+	"github.com/jckli/picsiv/settings"
 	_ "github.com/joho/godotenv/autoload"
 )
 
 func main() {
 	picsiv := dbot.New(os.Getenv("VERSION"))
+	if uri := os.Getenv("MONGODB_URI"); uri != "" {
+		store, err := settings.Open(uri)
+		if err != nil {
+			picsiv.Logger.Error("Could not load server settings from MongoDB. Using defaults.")
+		} else {
+			picsiv.Settings = store
+			defer store.Close()
+		}
+	}
 
 	h := commands.CommandHandlers(picsiv)
 

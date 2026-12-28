@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -23,22 +22,9 @@ var (
 	illustIDPattern = regexp.MustCompile(`illust_id=(\d+)`)
 	pagePattern     = regexp.MustCompile(`/(\d+)_p\d+`)
 	numericPattern  = regexp.MustCompile(`^\d+$`)
-	linkPattern     = regexp.MustCompile(`https?://[^\s]+\d`)
 	userPattern     = regexp.MustCompile(`users/(\d+)`)
 	memberPattern   = regexp.MustCompile(`member\.php\?id=(\d+)`)
 )
-
-func isValidURL(toTest string) bool {
-	if toTest == "" {
-		return false
-	}
-	u, err := url.Parse(toTest)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return false
-	}
-
-	return true
-}
 
 func pixivComponents(
 	id, prevPage, nextPage, curPage, maxPage string,
@@ -184,60 +170,6 @@ func BuildPixivPost(id string, isNSFWChannel bool, b *dbot.Bot) (discord.Embed, 
 	}
 
 	return embed, nil, components, nil
-}
-
-func OnMessageCreate(e *events.MessageCreate, b *dbot.Bot) {
-	if e.Message.Author.Bot || e.Message.Author.System {
-		return
-	}
-
-	messageContent := e.Message.Content
-
-	if strings.Contains(messageContent, "pixiv.net") &&
-		strings.Contains(messageContent, "artworks") {
-		urlRaw := linkPattern.FindString(messageContent)
-		if !isValidURL(urlRaw) || strings.Contains(messageContent, "<"+urlRaw+">") {
-			return
-		}
-
-		id := ParseIllustID(urlRaw)
-		if id == "" {
-			return
-		}
-
-		channel, ok := e.Channel()
-		if !ok {
-			return
-		}
-		nsfw := channel.NSFW()
-		if thread, ok := channel.(discord.GuildThread); ok && thread.ParentID() != nil {
-			gChannel, ok := e.Client().Caches.GuildMessageChannel(*thread.ParentID())
-			if ok {
-				nsfw = gChannel.NSFW()
-			}
-		}
-
-		embed, file, components, buildErr := BuildPixivPost(id, nsfw, b)
-		if buildErr != nil {
-			sendErrorReply(b, fmt.Sprintf("%s\nRequester: %s", buildErr.Error(), e.Message.Author.ID.String()))
-			return
-		}
-
-		msgCreate := discord.NewMessageCreate().
-			WithEmbeds(embed).
-			WithMessageReferenceByID(e.Message.ID).
-			WithAllowedMentions(&discord.AllowedMentions{
-				RepliedUser: false,
-			})
-		if file != nil {
-			msgCreate = msgCreate.WithFiles(file)
-		}
-		if len(components) > 0 {
-			msgCreate = msgCreate.WithComponents(components...)
-		}
-
-		_, _ = e.Client().Rest.CreateMessage(e.ChannelID, msgCreate)
-	}
 }
 
 func sendErrorReply(b *dbot.Bot, message string) {

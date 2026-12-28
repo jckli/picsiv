@@ -7,6 +7,7 @@ import (
 )
 
 var CommandList = []discord.ApplicationCommandCreate{
+	settingsCommand,
 	helpCommand,
 	pingCommand,
 	infoCommand,
@@ -17,6 +18,7 @@ var CommandList = []discord.ApplicationCommandCreate{
 
 func CommandHandlers(b *dbot.Bot) *handler.Mux {
 	h := handler.New()
+	registerSettings(h, b)
 
 	h.Command("/help", func(e *handler.CommandEvent) error {
 		return HelpHandler(e, b)

@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jckli/picsiv/settings"
 	"github.com/jckli/picsiv/utils"
 
 	lru "github.com/hashicorp/golang-lru/v2/expirable"
@@ -26,11 +27,12 @@ type Config struct {
 }
 
 type Bot struct {
-	Client  *bot.Client
-	Logger  *slog.Logger
-	Version string
-	Cache   utils.LoadCache[*utils.PixivPost]
-	Config  Config
+	Settings *settings.Store
+	Client   *bot.Client
+	Logger   *slog.Logger
+	Version  string
+	Cache    utils.LoadCache[*utils.PixivPost]
+	Config   Config
 }
 
 func New(version string) *Bot {

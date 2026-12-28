@@ -14,6 +14,14 @@ originally the bot was made to simply send the full quality image of a pixiv lin
 
 theres also features that use reddit's api, and a bunch of my other cloudflare workers which can be found [here](https://github.com/jckli/art-workers). these commands grab images from a variety of subreddits and send the cool art into chat.
 
+## automatic previews
+
+Server managers can run `/settings` to toggle automatic replies. Pixiv starts on. Twitter/X, Instagram and TikTok start off. Slash commands remain available. Picsiv replies once per message, using the first enabled post outside angle brackets.
+
+The social previews use fixupx.com, kkinstagram.com and kktiktok.com. Discord fetches these links with the post path, without query strings or fragments. The external providers control playback, galleries and sensitive content filtering. Pixiv keeps its own channel checks and direct GIF uploads.
+
+For persistent settings, set `MONGODB_URI` in `default/picsiv-secrets` and restart the deployment. Give the dedicated account read/write access to the `picsiv` database. The single replica loads `picsiv.guilds` on startup. Without a working connection at startup, Picsiv uses defaults and disables settings changes.
+
 ## screenshots
 
 ### original pixiv embed (that discord provides originally)
